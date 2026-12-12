@@ -29,7 +29,7 @@ describe('Day 3: Embedder Test Suite', () => {
   });
 
   describe('TransformersEmbedder (in-process model)', () => {
-    const embedder = new TransformersEmbedder();
+    const embedder = new TransformersEmbedder({ maxQueueSize: 1 });
 
     it('produces 384-dimensional normalized embeddings using Xenova/all-MiniLM-L6-v2', async () => {
       const res = await embedder.embed(['Multi-tenant permission aware RAG architecture.']);
@@ -40,23 +40,21 @@ describe('Day 3: Embedder Test Suite', () => {
       const vec = res[0];
       const magnitudeSq = vec.reduce((sum, val) => sum + val * val, 0);
       expect(Math.abs(Math.sqrt(magnitudeSq) - 1.0)).toBeLessThan(1e-2);
-      await embedder.terminate();
     }, 30000); // 30s timeout for model load if cold
 
     it('rejects queue overflow with 503 and terminates worker on app.close()', async () => {
-      const boundedEmbedder = new TransformersEmbedder({ maxQueueSize: 1 });
-      const firstJob = boundedEmbedder.embed(['First queued job']);
-      await expect(boundedEmbedder.embed(['Overflow job'])).rejects.toMatchObject({
+      const firstJob = embedder.embed(['First queued job']);
+      await expect(embedder.embed(['Overflow job'])).rejects.toMatchObject({
         statusCode: 503,
       });
       await firstJob;
 
-      setEmbedder(boundedEmbedder);
+      setEmbedder(embedder);
       const app = buildApp();
       await app.ready();
-      expect(boundedEmbedder.hasActiveWorker).toBe(true);
+      expect(embedder.hasActiveWorker).toBe(true);
       await app.close();
-      expect(boundedEmbedder.hasActiveWorker).toBe(false);
+      expect(embedder.hasActiveWorker).toBe(false);
     }, 30000);
   });
 });
