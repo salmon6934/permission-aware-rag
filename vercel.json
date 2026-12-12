@@ -1,0 +1,9 @@
+{
+  "outputDirectory": "public",
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://permission-aware-rag.onrender.com/:path*"
+    }
+  ]
+}

@@ -13,6 +13,7 @@ import { terminateDefaultEmbedder } from './services/embedding/index.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 import { devRoutes } from './routes/dev.js';
+import { demoRoutes } from './routes/demo.js';
 import { documentRoutes } from './routes/documents.js';
 import { queryRoutes } from './routes/query.js';
 import { auditRoutes } from './routes/audit.js';
@@ -21,11 +22,14 @@ import { MAX_FILE_SIZE_BYTES } from './ingestion/constants.js';
 
 export interface BuildAppOptions {
   isProduction?: boolean;
+  demoMode?: boolean;
+  demoAdminPasscode?: string;
   corsOrigins?: string[];
 }
 
 export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   const isProduction = options.isProduction ?? env.NODE_ENV === 'production';
+  const demoMode = options.demoMode ?? env.DEMO_MODE;
   const configuredOrigins =
     options.corsOrigins ??
     (env.CORS_ORIGINS
@@ -108,9 +112,14 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     }
   });
 
-  // Register dev routes (test token generation) only outside production
+  // Register dev routes (arbitrary JWT signing) only outside production
   if (!isProduction) {
     app.register(devRoutes);
+  }
+
+  // Register restricted demo token route in non-production or when DEMO_MODE=true
+  if (!isProduction || demoMode) {
+    app.register(demoRoutes, { adminPasscode: options.demoAdminPasscode });
   }
 
   // Register document routes (upload, deletion, and ACL updates)

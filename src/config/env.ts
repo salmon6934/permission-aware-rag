@@ -19,6 +19,8 @@ const envSchema = z
     EMBEDDING_MODEL: z.string().default('all-MiniLM-L6-v2'),
     MIN_SIMILARITY: z.coerce.number().min(0).max(1).default(0.25),
     CORS_ORIGINS: z.string().optional(),
+    DEMO_MODE: z.preprocess((v) => v === true || v === 'true', z.boolean()).default(false),
+    DEMO_ADMIN_PASSCODE: z.string().optional().default(''),
     NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   })
   .superRefine((data, ctx) => {

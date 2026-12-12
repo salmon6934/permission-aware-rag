@@ -1,0 +1,153 @@
+import { describe, it, expect } from 'vitest';
+import { buildApp } from '../src/app.js';
+import { verifyToken } from '../src/auth/jwt.js';
+
+const APEX_TENANT = '11111111-1111-1111-1111-111111111111';
+const RANDOM_TENANT = '99999999-1111-1111-1111-999999999999';
+
+describe('DEMO_MODE Token & Audit Viewer Security Tests', () => {
+  it('returns 404 on POST /demo/token in production when demoMode is false', async () => {
+    const app = buildApp({ isProduction: true, demoMode: false });
+    await app.ready();
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/demo/token',
+      payload: {
+        tenant_id: APEX_TENANT,
+        user_id: 'visitor',
+        roles: ['engineering'],
+        clearance: 1,
+      },
+    });
+    expect(res.statusCode).toBe(404);
+    await app.close();
+  });
+
+  it('issues read-only persona and audit_viewer tokens in DEMO_MODE without passcode', async () => {
+    const app = buildApp({
+      isProduction: true,
+      demoMode: true,
+      demoAdminPasscode: 'secret-interview-pass',
+    });
+    await app.ready();
+
+    const queryRes = await app.inject({
+      method: 'POST',
+      url: '/demo/token',
+      payload: {
+        tenant_id: APEX_TENANT,
+        user_id: 'alice_vance',
+        roles: ['engineering'],
+        clearance: 1,
+      },
+    });
+    expect(queryRes.statusCode).toBe(200);
+    expect(queryRes.json().expiresIn).toBe('15m');
+    const claims = await verifyToken(queryRes.json().token);
+    expect(claims.roles).toEqual(['engineering']);
+
+    const auditTokenRes = await app.inject({
+      method: 'POST',
+      url: '/demo/token',
+      payload: {
+        tenant_id: APEX_TENANT,
+        user_id: 'audit_visitor',
+        roles: ['audit_viewer'],
+        clearance: 3,
+      },
+    });
+    expect(auditTokenRes.statusCode).toBe(200);
+    const auditToken = auditTokenRes.json().token as string;
+
+    // audit_viewer can read /audit and /audit/verify
+    const auditListRes = await app.inject({
+      method: 'GET',
+      url: '/audit?limit=5',
+      headers: { authorization: `Bearer ${auditToken}` },
+    });
+    expect(auditListRes.statusCode).toBe(200);
+
+    const auditVerifyRes = await app.inject({
+      method: 'GET',
+      url: '/audit/verify',
+      headers: { authorization: `Bearer ${auditToken}` },
+    });
+    expect(auditVerifyRes.statusCode).toBe(200);
+
+    // audit_viewer cannot delete documents
+    const deleteRes = await app.inject({
+      method: 'DELETE',
+      url: `/documents/${APEX_TENANT}`,
+      headers: { authorization: `Bearer ${auditToken}` },
+    });
+    expect(deleteRes.statusCode).toBe(403);
+
+    await app.close();
+  });
+
+  it('rejects non-demo tenants and gates admin/editor roles behind DEMO_ADMIN_PASSCODE', async () => {
+    const app = buildApp({
+      isProduction: true,
+      demoMode: true,
+      demoAdminPasscode: 'secret-interview-pass',
+    });
+    await app.ready();
+
+    // Non-demo tenant rejected
+    const badTenantRes = await app.inject({
+      method: 'POST',
+      url: '/demo/token',
+      payload: {
+        tenant_id: RANDOM_TENANT,
+        user_id: 'attacker',
+        roles: ['engineering'],
+        clearance: 1,
+      },
+    });
+    expect(badTenantRes.statusCode).toBe(403);
+
+    // Admin without passcode rejected
+    const noPassRes = await app.inject({
+      method: 'POST',
+      url: '/demo/token',
+      payload: {
+        tenant_id: APEX_TENANT,
+        user_id: 'attacker',
+        roles: ['admin', 'editor'],
+        clearance: 3,
+      },
+    });
+    expect(noPassRes.statusCode).toBe(403);
+
+    // Admin with wrong passcode rejected
+    const wrongPassRes = await app.inject({
+      method: 'POST',
+      url: '/demo/token',
+      payload: {
+        tenant_id: APEX_TENANT,
+        user_id: 'attacker',
+        roles: ['admin', 'editor'],
+        clearance: 3,
+        adminPasscode: 'wrong-pass',
+      },
+    });
+    expect(wrongPassRes.statusCode).toBe(403);
+
+    // Admin with valid passcode succeeds
+    const validPassRes = await app.inject({
+      method: 'POST',
+      url: '/demo/token',
+      payload: {
+        tenant_id: APEX_TENANT,
+        user_id: 'admin',
+        roles: ['admin', 'editor'],
+        clearance: 3,
+        adminPasscode: 'secret-interview-pass',
+      },
+    });
+    expect(validPassRes.statusCode).toBe(200);
+
+    await app.close();
+  });
+});

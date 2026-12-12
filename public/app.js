@@ -2,7 +2,9 @@
  * Declassified Records Office Frontend Application Logic
  */
 
-const API_BASE = window.location.origin;
+const API_BASE =
+  window.API_BASE ||
+  (window.location.hostname.endsWith('vercel.app') ? '/api' : window.location.origin);
 
 // Classification labels, color mappings, and stamps
 const CLASSIFICATIONS = {
@@ -37,7 +39,7 @@ const DEFAULT_PERSONAS = [
     name: 'Charlie Cross',
     tenant_id: '11111111-1111-1111-1111-111111111111',
     org_name: 'Apex Global Inc',
-    roles: ['executive', 'admin'],
+    roles: ['executive'],
     clearance: 3, // Restricted
     token: null,
   },
@@ -130,9 +132,20 @@ async function seedDefaultPersonas() {
   renderPersonas();
 }
 
-async function fetchToken(persona) {
+async function fetchToken(persona, requireAdmin = false) {
   try {
-    const res = await fetch(`${API_BASE}/dev/token`, {
+    let adminPasscode;
+    if (requireAdmin) {
+      adminPasscode = sessionStorage.getItem('demo_admin_passcode') || '';
+      if (!adminPasscode) {
+        const entered = window.prompt('Enter Demo Admin Passcode to unlock document upload/delete:');
+        if (!entered) return null;
+        adminPasscode = entered.trim();
+        sessionStorage.setItem('demo_admin_passcode', adminPasscode);
+      }
+    }
+
+    const res = await fetch(`${API_BASE}/demo/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -140,8 +153,14 @@ async function fetchToken(persona) {
         user_id: persona.name.toLowerCase().replace(/\s+/g, '_'),
         roles: persona.roles,
         clearance: persona.clearance,
+        ...(requireAdmin ? { adminPasscode } : {}),
       }),
     });
+    if (res.status === 403 && requireAdmin) {
+      sessionStorage.removeItem('demo_admin_passcode');
+      alert('Invalid Demo Admin Passcode.');
+      return null;
+    }
     if (!res.ok) throw new Error('Token issue failed');
     const data = await res.json();
     return data.token;
@@ -384,6 +403,10 @@ async function handleCreatePersona(e) {
   };
 
   newPersona.token = await fetchToken(newPersona);
+  if (!newPersona.token) {
+    alert('Failed to create persona token. Please check backend connectivity.');
+    return;
+  }
   activePersonas.push(newPersona);
   closeAddPersonaModal();
   renderPersonas();
@@ -418,13 +441,17 @@ async function handleDocumentUpload(e) {
     return;
   }
 
-  // Generate temporary admin token for ingestion
-  const adminToken = await fetchToken({
-    tenant_id: tenantId,
-    roles: ['admin', 'editor'],
-    clearance: 3,
-    name: 'admin',
-  });
+  // Generate temporary admin token for ingestion (passcode-gated)
+  const adminToken = await fetchToken(
+    {
+      tenant_id: tenantId,
+      roles: ['admin', 'editor'],
+      clearance: 3,
+      name: 'admin',
+    },
+    true
+  );
+  if (!adminToken) return;
 
   const formData = new FormData();
   formData.append('file', selectedFile);
@@ -460,16 +487,16 @@ async function loadTenantDocuments() {
   tableBody.innerHTML = `<tr><td colspan="6" style="text-align: center;">Loading archive deposits...</td></tr>`;
 
   const tenantId = document.getElementById('records-tenant')?.value || '11111111-1111-1111-1111-111111111111';
-  const adminToken = await fetchToken({
+  const viewerToken = await fetchToken({
     tenant_id: tenantId,
-    roles: ['admin'],
+    roles: ['engineering'],
     clearance: 3,
-    name: 'admin',
+    name: 'records_viewer',
   });
 
   try {
     const res = await fetch(`${API_BASE}/documents`, {
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { Authorization: `Bearer ${viewerToken}` },
     });
     const data = await res.json();
 
@@ -508,12 +535,16 @@ async function deleteRecord(docId) {
   if (!confirm('Are you sure you want to purge this record and cascade delete all its vector embeddings?')) return;
 
   const tenantId = document.getElementById('records-tenant')?.value || '11111111-1111-1111-1111-111111111111';
-  const adminToken = await fetchToken({
-    tenant_id: tenantId,
-    roles: ['admin'],
-    clearance: 3,
-    name: 'admin',
-  });
+  const adminToken = await fetchToken(
+    {
+      tenant_id: tenantId,
+      roles: ['admin'],
+      clearance: 3,
+      name: 'admin',
+    },
+    true
+  );
+  if (!adminToken) return;
 
   try {
     const res = await fetch(`${API_BASE}/documents/${docId}`, {
@@ -533,16 +564,16 @@ async function loadAuditLedger() {
   tableBody.innerHTML = `<tr><td colspan="6" style="text-align: center;">Loading immutable audit events...</td></tr>`;
 
   const tenantId = document.getElementById('audit-tenant')?.value || '11111111-1111-1111-1111-111111111111';
-  const adminToken = await fetchToken({
+  const auditToken = await fetchToken({
     tenant_id: tenantId,
-    roles: ['admin'],
+    roles: ['audit_viewer'],
     clearance: 3,
-    name: 'admin',
+    name: 'audit_viewer',
   });
 
   try {
     const res = await fetch(`${API_BASE}/audit?limit=25`, {
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { Authorization: `Bearer ${auditToken}` },
     });
     const data = await res.json();
 
@@ -582,16 +613,16 @@ async function verifyAuditLedger() {
   banner.innerHTML = 'Executing SHA-256 cryptographic hash chain verification...';
 
   const tenantId = document.getElementById('audit-tenant')?.value || '11111111-1111-1111-1111-111111111111';
-  const adminToken = await fetchToken({
+  const auditToken = await fetchToken({
     tenant_id: tenantId,
-    roles: ['admin'],
+    roles: ['audit_viewer'],
     clearance: 3,
-    name: 'admin',
+    name: 'audit_viewer',
   });
 
   try {
     const res = await fetch(`${API_BASE}/audit/verify`, {
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { Authorization: `Bearer ${auditToken}` },
     });
     const data = await res.json();
 

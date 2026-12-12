@@ -3,8 +3,8 @@ import { migratorPool, appPool, assertRuntimeRolePrivileges } from '../src/db/po
 import { runMigrations } from '../src/db/migrate.js';
 
 describe('Day 1: PostgreSQL Row Level Security (RLS) Isolation & Privilege Hardening', () => {
-  const tenantAId = '11111111-1111-1111-1111-111111111111';
-  const tenantBId = '22222222-2222-2222-2222-222222222222';
+  const tenantAId = '11111111-aaaa-aaaa-aaaa-111111111111';
+  const tenantBId = '22222222-bbbb-bbbb-bbbb-222222222222';
 
   beforeAll(async () => {
     // 1. Ensure migrations are up to date
