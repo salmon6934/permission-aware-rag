@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { env } from './config/env.js';
 import { appPool } from './db/pool.js';
+import { terminateDefaultEmbedder } from './services/embedding/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -156,6 +157,11 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       error: 'Not Found',
       message: 'The requested resource was not found.',
     });
+  });
+
+  // Gracefully terminate in-process embedding worker thread on server shutdown
+  app.addHook('onClose', async () => {
+    await terminateDefaultEmbedder();
   });
 
   return app;

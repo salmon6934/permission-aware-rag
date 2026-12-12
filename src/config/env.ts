@@ -31,13 +31,6 @@ const envSchema = z
           message: 'JWT_SECRET must be explicitly set to a non-default secret in production',
         });
       }
-      if (data.DATABASE_URL === DEV_DEFAULT_DATABASE_URL) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['DATABASE_URL'],
-          message: 'DATABASE_URL must be explicitly set in production',
-        });
-      }
       if (data.DATABASE_APP_URL === DEV_DEFAULT_DATABASE_APP_URL) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -52,6 +45,16 @@ export type EnvConfig = z.infer<typeof envSchema>;
 
 export function parseEnv(rawEnv: Record<string, string | undefined> = process.env): EnvConfig {
   return envSchema.parse(rawEnv);
+}
+
+/**
+ * Enforces that privileged migrator DATABASE_URL is explicitly configured
+ * when running migrations or seed scripts in production.
+ */
+export function assertMigratorDatabaseUrl(config: EnvConfig = env): void {
+  if (config.NODE_ENV === 'production' && config.DATABASE_URL === DEV_DEFAULT_DATABASE_URL) {
+    throw new Error('DATABASE_URL must be explicitly set when running migrations or seeds in production');
+  }
 }
 
 export const env = parseEnv();

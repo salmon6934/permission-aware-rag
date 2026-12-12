@@ -1,6 +1,8 @@
+import { assertMigratorDatabaseUrl } from '../src/config/env.js';
 import { migratorPool } from '../src/db/pool.js';
 
 async function seed() {
+  assertMigratorDatabaseUrl();
   const client = await migratorPool.connect();
   try {
     console.log('Seeding default multi-tenant organizations...');

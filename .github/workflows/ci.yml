@@ -71,3 +71,23 @@ jobs:
 
       - name: Run Real-Embedder E2E Test
         run: npm run test:e2e
+
+  docker-verify:
+    name: Docker Build & Offline Container Verification
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build production Docker image
+        run: docker build -t permission-aware-rag .
+
+      - name: Verify offline worker_threads embedding (--network none)
+        run: >-
+          docker run --rm --network none permission-aware-rag node -e
+          "import('./dist/src/services/embedding/transformersEmbedder.js').then(async ({ TransformersEmbedder }) => {
+          const e = new TransformersEmbedder();
+          const v = await e.embed(['ci offline check']);
+          if (v[0].length !== 384) process.exit(1);
+          await e.terminate();
+          })"

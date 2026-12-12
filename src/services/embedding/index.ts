@@ -27,3 +27,14 @@ export function getEmbedder(): EmbeddingProvider {
 export function setEmbedder(embedder: EmbeddingProvider): void {
   defaultEmbedderInstance = embedder;
 }
+
+export async function terminateDefaultEmbedder(): Promise<void> {
+  if (
+    defaultEmbedderInstance &&
+    'terminate' in defaultEmbedderInstance &&
+    typeof (defaultEmbedderInstance as { terminate?: () => Promise<void> }).terminate === 'function'
+  ) {
+    await (defaultEmbedderInstance as { terminate: () => Promise<void> }).terminate();
+  }
+  defaultEmbedderInstance = null;
+}

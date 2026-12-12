@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { buildApp } from '../src/app.js';
+import { setEmbedder } from '../src/services/embedding/index.js';
 import { FakeEmbedder } from '../src/services/embedding/fakeEmbedder.js';
 import { TransformersEmbedder } from '../src/services/embedding/transformersEmbedder.js';
 
@@ -38,6 +40,23 @@ describe('Day 3: Embedder Test Suite', () => {
       const vec = res[0];
       const magnitudeSq = vec.reduce((sum, val) => sum + val * val, 0);
       expect(Math.abs(Math.sqrt(magnitudeSq) - 1.0)).toBeLessThan(1e-2);
+      await embedder.terminate();
     }, 30000); // 30s timeout for model load if cold
+
+    it('rejects queue overflow with 503 and terminates worker on app.close()', async () => {
+      const boundedEmbedder = new TransformersEmbedder({ maxQueueSize: 1 });
+      const firstJob = boundedEmbedder.embed(['First queued job']);
+      await expect(boundedEmbedder.embed(['Overflow job'])).rejects.toMatchObject({
+        statusCode: 503,
+      });
+      await firstJob;
+
+      setEmbedder(boundedEmbedder);
+      const app = buildApp();
+      await app.ready();
+      expect(boundedEmbedder.hasActiveWorker).toBe(true);
+      await app.close();
+      expect(boundedEmbedder.hasActiveWorker).toBe(false);
+    }, 30000);
   });
 });
