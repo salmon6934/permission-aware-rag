@@ -51,6 +51,9 @@ jobs:
       - name: Run Database Migrations
         run: npm run migrate
 
+      - name: Run Security Audit (Production Dependencies)
+        run: npm audit --omit=dev --audit-level=critical
+
       - name: Run ESLint
         run: npm run lint
 
@@ -59,3 +62,12 @@ jobs:
 
       - name: Run Complete Test Suite
         run: npm test
+
+      - name: Cache HuggingFace Model for E2E
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: ${{ runner.os }}-hf-minilm-v1
+
+      - name: Run Real-Embedder E2E Test
+        run: npm run test:e2e

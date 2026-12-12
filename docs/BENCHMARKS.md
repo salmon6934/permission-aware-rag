@@ -4,53 +4,41 @@ This document details the quantitative benchmarks, recall evaluations, latency m
 
 ---
 
-## 1. Quantitative HNSW Recall Benchmark (`tests/recall.test.ts`)
+## 1. Quantitative HNSW Recall Benchmark (25,000 Vectors & Selectivity Analysis)
 
 ### Objective
-To determine whether pushing metadata permission filters (`allowed_roles && $1 AND sensitivity <= $2`) into the vector query scan causes **recall degradation** compared to exact linear brute-force scan.
+To measure whether pushing metadata permission filters (`allowed_roles && $1 AND sensitivity <= $2`) into the `pgvector` HNSW scan causes **recall degradation** under selective ACL filters, and how `pgvector 0.8+` iterative scanning mitigates it.
 
-### Methodology
-1. **Dataset:** 120 vector chunks generated via `FakeEmbedder` (384 dimensions) seeded across 4 role combinations (`['engineering']`, `['finance']`, `['hr']`, `['admin']`) and 4 clearance levels (0, 1, 2, 3).
-2. **Ground Truth:** For a sample of test queries, the database executed exact brute-force linear vector similarity scans with index scans disabled:
-   ```sql
-   SET LOCAL enable_indexscan = off;
-   ```
-3. **Index Scan Evaluation:** The identical query was executed against the active pgvector HNSW index with transaction-scoped traversal tuning:
-   ```sql
-   SET LOCAL hnsw.ef_search = 100;
-   ```
-4. **Metric:** $\text{Recall} = \frac{|\text{HNSW Top-K} \cap \text{Exact Top-K}|}{K}$
+### Scale Benchmark (`scripts/benchmark-recall.ts`)
+- **Database:** PostgreSQL 16 + `pgvector 0.8.2`
+- **Dataset:** 25,000 clustered 384-dimensional normalized vectors across 50 topic centroids, with `enable_seqscan = off` so PostgreSQL must traverse the HNSW index (`m=16, ef_construction=64`).
+- **Metric:** $\text{Recall@10} = \frac{|\text{HNSW Top-10} \cap \text{Exact Scan Top-10}|}{10}$
 
-### Result:
-```text
-Quantitative Recall: 100.0% (10/10 matches compared against brute-force exact scan)
-Target Threshold: >= 95.0%
-Verdict: PASSED (Zero Recall Degradation)
-```
+| Selectivity Tier | Mode | Recall@10 | P50 Latency | P95 Latency |
+| :--- | :--- | :---: | :---: | :---: |
+| **25% matching rows** | `HNSW (ef_search=100)` | 50.0% | 680.9 ms | 721.1 ms |
+| **25% matching rows** | `HNSW (ef_search=100 + iterative_scan=strict_order)` | **88.0%** | 775.4 ms | 788.6 ms |
+| **5% matching rows** | `HNSW (ef_search=100)` | 10.0% | 675.3 ms | 695.1 ms |
+| **5% matching rows** | `HNSW (ef_search=100 + iterative_scan=strict_order)` | **81.0%** | 783.6 ms | 829.8 ms |
+| **1% matching rows** | `HNSW (ef_search=100)` | 10.0% | 701.1 ms | 727.7 ms |
+| **1% matching rows** | `HNSW (ef_search=100 + iterative_scan=strict_order)` | **76.0%** | 796.7 ms | 850.0 ms |
 
-**Key Architectural Insight:** Setting `hnsw.ef_search = 100` expands the exploration beam sufficiently to allow graph navigation *around* restricted nodes, preventing the graph disconnection failure mode common in naive filtered HNSW retrieval.
+*(Note: Latencies above include remote Supabase round-trips over the internet; `tests/recall.test.ts` additionally runs a fast 120-row CI smoke check with `enable_seqscan = off`.)*
+
+**Key Architectural Insight:** Standard HNSW with `ef_search = 100` suffers severe recall collapse (10% at 5% selectivity) when metadata filters are selective. Enabling `SET LOCAL hnsw.iterative_scan = strict_order` in `src/services/retrieval.ts` (with a `SAVEPOINT` fallback for older `pgvector` versions) recovers +66 to +71 percentage points of recall.
 
 ---
 
-## 2. In-Process Embedder Performance (`TransformersEmbedder`)
+## 2. Concurrent Ingestion Event-Loop Benchmark (`worker_threads`)
 
-### Model Specifications
-- **Model:** `Xenova/all-MiniLM-L6-v2`
-- **Architecture:** ONNX Runtime via `@xenova/transformers` running in-process in Node.js.
-- **Dimensionality:** 384 dimensions (normalized float32 vectors).
-- **Model Size:** ~25 MB quantized ONNX graph.
+Running `@xenova/transformers` (`Xenova/all-MiniLM-L6-v2`) synchronously on Fastify's main thread blocks HTTP event-loop responsiveness during multi-chunk ingestion. Offloading ONNX inference to `src/services/embedding/embeddingWorker.ts` via `worker_threads` eliminates event-loop starvation (`scripts/benchmark-ingestion.ts`, 122 chunks, polling `GET /health` every 50 ms):
 
-### Latency Benchmark (`scripts/test-embedder.ts`)
-| Operation | Execution Mode | Average Latency |
-| :--- | :--- | :--- |
-| **Cold Pipeline Initialization** | Single-thread CPU | ~320ms - 380ms |
-| **Warm Single Query Inference** | In-Process CPU | ~12ms - 18ms |
-| **Batch Ingestion (50 chunks)** | Batch Vectorization | ~140ms - 210ms |
+| Execution Mode | Chunks | Ingestion Time | `/health` P50 | `/health` P95 | `/health` Max |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Main-Thread Loop (Before)** | 122 | 4,813.7 ms | 121.9 ms | **3,415.5 ms** | 3,415.5 ms |
+| **`worker_threads` (After)** | 122 | 4,970.7 ms | 95.2 ms | **127.5 ms** | 503.2 ms |
 
-**Advantage over Cloud Embedding APIs:**
-- **Zero Network Roundtrips:** Eliminates ~100–300ms HTTP latency per query.
-- **Zero Egress Cost:** Embedding inference is completely free and executes locally on host CPU.
-- **Zero Rate Limits:** Ingestion and retrieval throughput are governed purely by CPU availability.
+*(26.8× reduction in `/health` P95 tail latency during concurrent ingestion; remaining ~95 ms baseline is remote database roundtrip time.)*
 
 ---
 

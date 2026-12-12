@@ -6,6 +6,7 @@ import fastifyStatic from '@fastify/static';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { env } from './config/env.js';
 import { appPool } from './db/pool.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -17,15 +18,44 @@ import { auditRoutes } from './routes/audit.js';
 import { metricsRoutes } from './routes/metrics.js';
 import { MAX_FILE_SIZE_BYTES } from './ingestion/constants.js';
 
-export function buildApp(): FastifyInstance {
+export interface BuildAppOptions {
+  isProduction?: boolean;
+  corsOrigins?: string[];
+}
+
+export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
+  const isProduction = options.isProduction ?? env.NODE_ENV === 'production';
+  const configuredOrigins =
+    options.corsOrigins ??
+    (env.CORS_ORIGINS
+      ? env.CORS_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
+      : isProduction
+        ? []
+        : [`http://localhost:${env.PORT}`, `http://127.0.0.1:${env.PORT}`]);
+
   const app = fastify({
     logger: {
-      level: process.env.NODE_ENV === 'test' ? 'silent' : 'info',
+      level: env.NODE_ENV === 'test' ? 'silent' : 'info',
+      redact: {
+        paths: ['req.headers.authorization', 'req.headers["x-goog-api-key"]', '*.query', '*.text'],
+        censor: '[Redacted]',
+      },
     },
   });
 
   app.register(cors, {
-    origin: true,
+    origin: (origin, cb) => {
+      // Allow non-browser / same-origin requests without an Origin header
+      if (!origin) {
+        cb(null, true);
+        return;
+      }
+      if (configuredOrigins.includes(origin)) {
+        cb(null, true);
+        return;
+      }
+      cb(null, false);
+    },
   });
 
   // Protect against DoS with gateway rate limiting
@@ -42,20 +72,22 @@ export function buildApp(): FastifyInstance {
     },
   });
 
-  // Find public directory across dev and compiled dist environments
-  const candidatePublicDirs = [
-    path.join(process.cwd(), 'public'),
-    path.join(__dirname, '../../public'),
-    path.join(__dirname, '../public'),
-    path.join(__dirname, 'public'),
-  ];
-  const publicDir = candidatePublicDirs.find((dir) => fs.existsSync(dir)) || path.join(process.cwd(), 'public');
+  if (!isProduction) {
+    // Find public directory across dev and compiled dist environments
+    const candidatePublicDirs = [
+      path.join(process.cwd(), 'public'),
+      path.join(__dirname, '../../public'),
+      path.join(__dirname, '../public'),
+      path.join(__dirname, 'public'),
+    ];
+    const publicDir = candidatePublicDirs.find((dir) => fs.existsSync(dir)) || path.join(process.cwd(), 'public');
 
-  // Serve static assets for the Declassified Records Office frontend dashboard
-  app.register(fastifyStatic, {
-    root: publicDir,
-    prefix: '/',
-  });
+    // Serve static assets for the interactive dev/demo dashboard (non-production only)
+    app.register(fastifyStatic, {
+      root: publicDir,
+      prefix: '/',
+    });
+  }
 
   // Health check endpoint
   app.get('/health', async (request, reply) => {
@@ -75,8 +107,10 @@ export function buildApp(): FastifyInstance {
     }
   });
 
-  // Register dev routes (test token generation)
-  app.register(devRoutes);
+  // Register dev routes (test token generation) only outside production
+  if (!isProduction) {
+    app.register(devRoutes);
+  }
 
   // Register document routes (upload, deletion, and ACL updates)
   app.register(documentRoutes);

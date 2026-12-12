@@ -1,4 +1,5 @@
 import { env } from '../../config/env.js';
+import { metrics } from '../metrics.js';
 import type { LLMProvider, GenerationOptions, LLMResponse } from './types.js';
 
 export class HostedLLM implements LLMProvider {
@@ -30,10 +31,10 @@ export class HostedLLM implements LLMProvider {
   }
 
   private async callGemini(prompt: string, options: GenerationOptions): Promise<LLMResponse> {
-    const model = 'gemini-1.5-flash';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${this.apiKey}`;
+    const model = env.GEMINI_MODEL;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
-    const body = {
+    const body: Record<string, unknown> = {
       contents: [
         {
           parts: [{ text: prompt }],
@@ -45,18 +46,31 @@ export class HostedLLM implements LLMProvider {
       },
     };
 
+    if (options.systemPrompt) {
+      body.systemInstruction = {
+        parts: [{ text: options.systemPrompt }],
+      };
+    }
+
     const timeoutMs = options.timeoutMs ?? 30000;
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': this.apiKey,
+      },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
     });
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      const err = new Error(`Gemini API error (HTTP ${res.status}): ${errText}`);
-      (err as Error & { status?: number }).status = res.status;
+      const err = new Error(`Gemini API error (HTTP ${res.status}): ${errText}`) as Error & {
+        status?: number;
+        retryAfterMs?: number;
+      };
+      err.status = res.status;
+      err.retryAfterMs = this.parseRetryAfterMs(res.headers.get('retry-after'));
       throw err;
     }
 
@@ -76,12 +90,18 @@ export class HostedLLM implements LLMProvider {
   }
 
   private async callGroq(prompt: string, options: GenerationOptions): Promise<LLMResponse> {
-    const model = 'openai/gpt-oss-20b';
+    const model = env.GROQ_MODEL;
     const url = 'https://api.groq.com/openai/v1/chat/completions';
+
+    const messages: Array<{ role: string; content: string }> = [];
+    if (options.systemPrompt) {
+      messages.push({ role: 'system', content: options.systemPrompt });
+    }
+    messages.push({ role: 'user', content: prompt });
 
     const body = {
       model,
-      messages: [{ role: 'user', content: prompt }],
+      messages,
       temperature: options.temperature ?? 0.2,
       max_tokens: options.maxTokens ?? 1024,
     };
@@ -99,8 +119,12 @@ export class HostedLLM implements LLMProvider {
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      const err = new Error(`Groq API error (HTTP ${res.status}): ${errText}`);
-      (err as Error & { status?: number }).status = res.status;
+      const err = new Error(`Groq API error (HTTP ${res.status}): ${errText}`) as Error & {
+        status?: number;
+        retryAfterMs?: number;
+      };
+      err.status = res.status;
+      err.retryAfterMs = this.parseRetryAfterMs(res.headers.get('retry-after'));
       throw err;
     }
 
@@ -148,12 +172,24 @@ export class HostedLLM implements LLMProvider {
           throw err;
         }
 
-        // Jittered exponential delay
+        // Honor Retry-After header when present, otherwise use jittered exponential backoff
+        metrics.recordLlmRetry();
+        const retryAfterMs = (err as Error & { retryAfterMs?: number }).retryAfterMs;
         const backoff = initialDelayMs * Math.pow(2, attempt - 1);
         const jitter = Math.random() * 50;
-        await new Promise((resolve) => setTimeout(resolve, backoff + jitter));
+        const delayMs = retryAfterMs && retryAfterMs > 0 ? retryAfterMs : backoff + jitter;
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
       }
     }
     throw new Error('LLM operation failed after maximum retries');
+  }
+
+  private parseRetryAfterMs(headerVal: string | null): number | undefined {
+    if (!headerVal) return undefined;
+    const seconds = Number(headerVal.trim());
+    if (!Number.isNaN(seconds) && seconds > 0) {
+      return Math.min(seconds * 1000, 30000);
+    }
+    return undefined;
   }
 }

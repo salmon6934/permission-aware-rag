@@ -52,4 +52,29 @@ describe('Day 2: Dev Token Endpoint Tests', () => {
 
     await app.close();
   });
+
+  it('disables POST /dev/token and static dashboard in production mode (404)', async () => {
+    const prodApp = buildApp({ isProduction: true });
+    await prodApp.ready();
+
+    const tokenRes = await prodApp.inject({
+      method: 'POST',
+      url: '/dev/token',
+      payload: {
+        tenant_id: '22222222-2222-2222-2222-222222222222',
+        user_id: 'attacker',
+        roles: ['admin'],
+        clearance: 3,
+      },
+    });
+    expect(tokenRes.statusCode).toBe(404);
+
+    const uiRes = await prodApp.inject({
+      method: 'GET',
+      url: '/',
+    });
+    expect(uiRes.statusCode).toBe(404);
+
+    await prodApp.close();
+  });
 });

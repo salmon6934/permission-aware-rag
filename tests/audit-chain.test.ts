@@ -45,8 +45,9 @@ describe('Day 5: Tamper-Evident Hash Chain Audit Log Tests', () => {
     const client = await migratorPool.connect();
     try {
       await client.query('BEGIN;');
-      await client.query("SET LOCAL app.allow_test_mutation = 'true';");
+      await client.query('ALTER TABLE audit_events DISABLE TRIGGER trg_audit_events_immutable;');
       await client.query(`DELETE FROM audit_events WHERE tenant_id = '${tenantId}';`);
+      await client.query('ALTER TABLE audit_events ENABLE TRIGGER trg_audit_events_immutable;');
       await client.query(`DELETE FROM tenants WHERE id = '${tenantId}';`);
       await client.query('COMMIT;');
     } finally {

@@ -126,9 +126,17 @@ describe('Day 4: Quantitative HNSW Recall Test Suite', () => {
 
     expect(groundTruthIds.length).toBe(TOP_K);
 
-    // 2. Run HNSW Index Query with ef_search = 100
+    // 2. Run HNSW Index Query with ef_search = 100 and seqscan disabled
     const hnswIds = await withTenantTransaction(tenantId, async (client) => {
+      await client.query('SET LOCAL enable_seqscan = off;');
       await client.query('SET LOCAL hnsw.ef_search = 100;');
+      await client.query('SAVEPOINT sp_iter;');
+      try {
+        await client.query('SET LOCAL hnsw.iterative_scan = strict_order;');
+        await client.query('RELEASE SAVEPOINT sp_iter;');
+      } catch {
+        await client.query('ROLLBACK TO SAVEPOINT sp_iter;');
+      }
       await client.query('SET LOCAL enable_indexscan = on;');
 
       const res = await client.query<{ id: string }>(

@@ -6,9 +6,9 @@
 [![Fastify](https://img.shields.io/badge/Fastify-5.2-black?logo=fastify)](https://fastify.dev/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?logo=postgresql)](https://www.postgresql.org/)
 [![pgvector](https://img.shields.io/badge/pgvector-0.2-blue)](https://github.com/pgvector/pgvector)
-[![Tests](https://img.shields.io/badge/Tests-85%2F85%20Passing-brightgreen)](https://github.com/salmon6934/permission-aware-rag)
+[![Tests](https://img.shields.io/badge/Tests-95%2F95%20Passing-brightgreen)](https://github.com/salmon6934/permission-aware-rag)
 
-A production-grade, enterprise Retrieval-Augmented Generation (RAG) platform delivering **zero cross-tenant data leakage**, **in-query vector authorization**, and **cryptographically verifiable, tamper-evident audit logging** on shared infrastructure.
+A security-focused, multi-tenant Retrieval-Augmented Generation (RAG) platform delivering **zero cross-tenant data leakage**, **in-query vector authorization**, and **cryptographically verifiable, tamper-evident audit logging** on shared PostgreSQL + `pgvector` infrastructure.
 
 ---
 
@@ -50,7 +50,7 @@ sequenceDiagram
 
     GW->>RLS: BEGIN Transaction + set_config('app.tenant_id', $1, true)
     GW->>HNSW: Vector Query (WHERE tenant_id = $1 AND allowed_roles && $2 AND sensitivity <= $3)
-    Note over HNSW: ef_search = 100 tuning (100% Benchmark Recall)
+    Note over HNSW: ef_search = 100 + iterative_scan (pgvector 0.8+)
     HNSW-->>GW: Authorized Top-K Chunks
 
     alt 0 Authorized Chunks Found
@@ -97,12 +97,12 @@ flowchart LR
 
 | Feature | Implementation | Guarantee |
 | :--- | :--- | :--- |
-| **In-Query Vector Filtering** | `allowed_roles && $1 AND sensitivity <= $2` | Zero recall starvation; 100% quantitative recall benchmark. |
+| **In-Query Vector Filtering** | `allowed_roles && $1 AND sensitivity <= $2` + `iterative_scan` | Eliminates post-filtering recall starvation; recovers 81% recall@10 at 5% selectivity across 25k vectors. |
 | **Zero Connection Bleed** | `withTenantTransaction` + `set_config(..., true)` | PostgreSQL engine automatically resets tenant identity on `COMMIT`/`ROLLBACK`. |
 | **Restricted DB Privileges** | Runtime user `app_user` with `NOBYPASSRLS` | Even direct SQL injection cannot bypass Row-Level Security policies. |
 | **Tamper-Evident Audit** | SHA-256 Hash Chain + PostgreSQL Append-Only Trigger | Direct database `UPDATE` and `DELETE` queries are physically rejected. |
 | **Prompt Injection Defense** | Context Delimiter Sanitization + Grounding Prompt | Raw document text cannot mimic context boundaries or trick the LLM. |
-| **In-Process Embeddings** | `@xenova/transformers` (`all-MiniLM-L6-v2`) | Fast 384-dimensional vectorization directly in Node.js without remote API dependencies. |
+| **In-Process Embeddings** | `@xenova/transformers` (`all-MiniLM-L6-v2`) in `worker_threads` | Non-blocking 384-dimensional vectorization off the Fastify event loop without remote API dependencies. |
 
 ---
 
@@ -134,8 +134,9 @@ npm run migrate
 ### 4. Run Test Suite
 ```bash
 npm test
+npm run test:e2e
 ```
-*(Runs 85 automated tests across 20 test files, including adversarial leakage scenarios and audit tamper simulations).*
+*(Runs 95 unit & integration tests across 22 test files, plus a real-embedder E2E suite using `TransformersEmbedder`).*
 
 ---
 

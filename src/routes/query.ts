@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { authenticate } from '../auth/authHook.js';
 import { retrieveChunks } from '../services/retrieval.js';
-import { buildPrompt, FALLBACK_DENIAL_ANSWER } from '../services/promptBuilder.js';
+import { buildStructuredPrompt, validateCitations, FALLBACK_DENIAL_ANSWER } from '../services/promptBuilder.js';
 import { getLLMProvider } from '../services/llm/index.js';
 import { recordAuditEvent, computeQueryHash } from '../services/auditLogger.js';
 import { metrics } from '../services/metrics.js';
@@ -70,13 +70,13 @@ export async function queryRoutes(app: FastifyInstance): Promise<void> {
           });
         }
 
-        // 3. Build prompt with isolated untrusted context blocks
-        const prompt = buildPrompt(query, chunks);
+        // 3. Build separated system/user prompt with per-request nonce boundary
+        const { systemPrompt, userPrompt } = buildStructuredPrompt(query, chunks);
         const llm = getLLMProvider();
 
         let llmResponse;
         try {
-          llmResponse = await llm.generateAnswer(prompt);
+          llmResponse = await llm.generateAnswer(userPrompt, { systemPrompt });
         } catch (llmErr) {
           // LLM failure after retries -> audit failure and fail closed
           metrics.recordQuery(Date.now() - startTime, false, false);
@@ -113,10 +113,11 @@ export async function queryRoutes(app: FastifyInstance): Promise<void> {
           generationOccurred: true,
         });
 
-        const isDenial = llmResponse.answer === FALLBACK_DENIAL_ANSWER;
+        const sanitizedAnswer = validateCitations(llmResponse.answer, chunks);
+        const isDenial = sanitizedAnswer === FALLBACK_DENIAL_ANSWER;
 
         return reply.status(200).send({
-          answer: llmResponse.answer,
+          answer: sanitizedAnswer,
           model: llmResponse.model,
           citations: isDenial
             ? []

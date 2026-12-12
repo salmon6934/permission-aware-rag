@@ -404,3 +404,23 @@ erDiagram
   │
 [Day 8] Production Packaging, Observability & Docs
 ```
+
+---
+
+## 8. Key Architectural Decisions & Trade-offs
+
+1. **Unified PostgreSQL + RLS + `pgvector` vs. Separate Vector DB (Pinecone/Qdrant):**
+   - *Decision:* Store documents, ACL metadata, vector chunks, and audit logs in a single PostgreSQL 16 instance with `pgvector`.
+   - *Trade-off:* Eliminates dual-write consistency bugs between an external vector store and relational ACL tables (ACL bumps via `PATCH /documents/:id/acl` are atomic in one SQL transaction). Limits horizontal vector sharding beyond single-node Postgres without Citus/partitioning, which is acceptable for tenant-isolated enterprise workloads up to millions of chunks.
+
+2. **In-Query Filtering + `hnsw.iterative_scan` vs. Application Post-Filtering:**
+   - *Decision:* Evaluate `tenant_id`, `allowed_roles &&`, `sensitivity <=`, and `minSimilarity` inside the vector query with `SET LOCAL hnsw.ef_search = 100` and `hnsw.iterative_scan = strict_order` (`SAVEPOINT`-guarded for `< 0.8.0` compatibility).
+   - *Trade-off:* Prevents post-filtering recall starvation and recovers recall from 10% to 81% at 5% selectivity on 25k vectors (`scripts/benchmark-recall.ts`), at the cost of higher query latency when filters are extremely selective.
+
+3. **`worker_threads` In-Process ONNX vs. External Embedding API:**
+   - *Decision:* Run `Xenova/all-MiniLM-L6-v2` inside a dedicated Node `worker_threads` worker (`src/services/embedding/embeddingWorker.ts`) and pre-cache the model in `Dockerfile`.
+   - *Trade-off:* Avoids external API egress/rate-limits while preventing CPU-bound ONNX inference from blocking Fastify's HTTP event loop (reducing `/health` P95 during 122-chunk ingestion from 3,415.5 ms to 127.5 ms).
+
+4. **Advisory-Locked Hash-Chained Audit Log vs. Standard Event Logging:**
+   - *Decision:* Serialize per-tenant `seq` and `prev_hash` chaining via `pg_advisory_xact_lock(hashtext(tenantId))` inside `withTenantTransaction`, backed by an unconditional `BEFORE UPDATE OR DELETE` trigger (`trg_audit_events_immutable`) and `REVOKE UPDATE, DELETE, TRUNCATE`.
+   - *Trade-off:* Serializes concurrent audit writes *within* the same tenant (cross-tenant writes remain parallel) in exchange for gapless, tamper-evident hash chains verifiable in streaming batches of 500 rows.

@@ -145,17 +145,10 @@ CREATE POLICY audit_events_tenant_isolation_policy ON audit_events
     USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
     WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 
--- Audit log immutability trigger (blocks UPDATE and DELETE)
+-- Audit log immutability trigger (unconditionally blocks UPDATE and DELETE)
 CREATE OR REPLACE FUNCTION prevent_audit_events_mutation()
 RETURNS TRIGGER AS $$
 BEGIN
-    IF current_setting('app.allow_test_mutation', true) = 'true' THEN
-        IF TG_OP = 'DELETE' THEN
-            RETURN OLD;
-        ELSE
-            RETURN NEW;
-        END IF;
-    END IF;
     RAISE EXCEPTION 'Security restriction: audit_events table is append-only. UPDATE and DELETE are strictly forbidden.';
 END;
 $$ LANGUAGE plpgsql;
@@ -168,13 +161,6 @@ EXECUTE FUNCTION prevent_audit_events_mutation();
 
 -- Reset to superuser to grant permissions to app_user
 RESET ROLE;
-
--- 5. Seed Default Multi-Tenant Organizations
-INSERT INTO tenants (id, name, config)
-VALUES 
-    ('11111111-1111-1111-1111-111111111111', 'Apex Global Inc', '{"domain": "apex.com"}'),
-    ('22222222-2222-2222-2222-222222222222', 'Nexus Dynamics LLC', '{"domain": "nexus.io"}')
-ON CONFLICT (id) DO NOTHING;
 
 GRANT USAGE ON SCHEMA public TO app_user;
 DO $$

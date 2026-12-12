@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { env } from '../config/env.js';
 import { withTenantTransaction } from '../db/tenantDb.js';
 import { getEmbedder, type EmbeddingProvider } from './embedding/index.js';
 import type { Principal } from '../auth/types.js';
@@ -9,6 +10,7 @@ export interface RetrievalQuery {
   limit?: number;
   embedder?: EmbeddingProvider;
   efSearch?: number;
+  minSimilarity?: number;
 }
 
 export interface RetrievedChunk {
@@ -45,6 +47,8 @@ export async function retrieveChunks(options: RetrievalQuery): Promise<Retrieved
   const { principal } = options;
 
   const embedder = options.embedder ?? getEmbedder();
+  const minSimilarity =
+    options.minSimilarity ?? (embedder.modelName === 'fake-minilm-l6-v2' ? -1 : env.MIN_SIMILARITY);
 
   // 1. Vectorize query text in-process
   const embeddings = await embedder.embed([queryText]);
@@ -59,7 +63,16 @@ export async function retrieveChunks(options: RetrievalQuery): Promise<Retrieved
     // Tune HNSW search depth for this transaction
     await client.query(`SET LOCAL hnsw.ef_search = ${efSearch};`);
 
-    // In-query vector search combining vector distance (<=>), array overlap (&&), and scalar comparison (<=)
+    // Enable pgvector 0.8+ iterative scan when supported to prevent recall collapse under selective ACLs
+    await client.query('SAVEPOINT sp_iterative_scan;');
+    try {
+      await client.query(`SET LOCAL hnsw.iterative_scan = strict_order;`);
+      await client.query('RELEASE SAVEPOINT sp_iterative_scan;');
+    } catch {
+      await client.query('ROLLBACK TO SAVEPOINT sp_iterative_scan;');
+    }
+
+    // In-query vector search combining vector distance (<=>), array overlap (&&), scalar comparison (<=), and similarity threshold
     const sql = `
       SELECT 
         c.id, 
@@ -70,13 +83,14 @@ export async function retrieveChunks(options: RetrievalQuery): Promise<Retrieved
         c.sensitivity, 
         c.acl_version, 
         c.embedding_model,
-        ROUND((1 - (c.embedding <=> $1::extensions.vector))::numeric, 4)::float AS similarity
+        ROUND((1 - (c.embedding <=> $1::vector))::numeric, 4)::float AS similarity
       FROM chunks c
       JOIN documents d ON d.id = c.doc_id
       WHERE c.tenant_id = $2
         AND c.allowed_roles && $3
         AND c.sensitivity <= $4
-      ORDER BY c.embedding <=> $1::extensions.vector
+        AND (1 - (c.embedding <=> $1::vector)) >= $6
+      ORDER BY c.embedding <=> $1::vector
       LIMIT $5;
     `;
 
@@ -96,6 +110,7 @@ export async function retrieveChunks(options: RetrievalQuery): Promise<Retrieved
       principal.roles,
       principal.clearance,
       limit,
+      minSimilarity,
     ]);
 
     return result.rows;

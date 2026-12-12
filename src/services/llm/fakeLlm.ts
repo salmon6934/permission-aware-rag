@@ -33,8 +33,8 @@ export class FakeLLM implements LLMProvider {
     const questionMatch = prompt.match(/USER QUESTION:\s*(.*)/i);
     const question = questionMatch ? questionMatch[1].trim() : '';
 
-    // Extract context section
-    const contextMatch = prompt.match(/=== BEGIN AUTHORIZED CONTEXT ===([\s\S]*?)=== END AUTHORIZED CONTEXT ===/i);
+    // Extract context section (supports both static and nonce-tagged boundaries)
+    const contextMatch = prompt.match(/=== BEGIN AUTHORIZED CONTEXT(?:\s+[A-Z0-9_]+)? ===([\s\S]*?)=== END AUTHORIZED CONTEXT(?:\s+[A-Z0-9_]+)? ===/i);
     const contextText = contextMatch ? contextMatch[1] : prompt;
 
     // Filter query into meaningful keywords (length >= 4, lowercase, non-stop words)

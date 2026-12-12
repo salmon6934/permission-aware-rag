@@ -3,15 +3,55 @@ import { z } from 'zod';
 
 dotenv.config();
 
-const envSchema = z.object({
-  PORT: z.coerce.number().default(3000),
-  DATABASE_URL: z.string().default('postgresql://migrator:migrator_secret@localhost:5432/rag_db'),
-  DATABASE_APP_URL: z.string().default('postgresql://app_user:app_secret@localhost:5432/rag_db'),
-  JWT_SECRET: z.string().min(32).default('super-secret-dev-jwt-key-must-be-at-least-32-chars-long'),
-  LLM_PROVIDER: z.string().default('gemini'),
-  LLM_API_KEY: z.string().optional().default(''),
-  EMBEDDING_MODEL: z.string().default('all-MiniLM-L6-v2'),
-  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
-});
+const DEV_DEFAULT_JWT_SECRET = 'super-secret-dev-jwt-key-must-be-at-least-32-chars-long';
+const DEV_DEFAULT_DATABASE_URL = 'postgresql://migrator:migrator_secret@localhost:5432/rag_db';
+const DEV_DEFAULT_DATABASE_APP_URL = 'postgresql://app_user:app_secret@localhost:5432/rag_db';
 
-export const env = envSchema.parse(process.env);
+const envSchema = z
+  .object({
+    PORT: z.coerce.number().default(3000),
+    DATABASE_URL: z.string().default(DEV_DEFAULT_DATABASE_URL),
+    DATABASE_APP_URL: z.string().default(DEV_DEFAULT_DATABASE_APP_URL),
+    JWT_SECRET: z.string().min(32).default(DEV_DEFAULT_JWT_SECRET),
+    LLM_PROVIDER: z.string().default('gemini'),
+    LLM_API_KEY: z.string().optional().default(''),
+    GEMINI_MODEL: z.string().default('gemini-1.5-flash'),
+    GROQ_MODEL: z.string().default('openai/gpt-oss-20b'),
+    EMBEDDING_MODEL: z.string().default('all-MiniLM-L6-v2'),
+    MIN_SIMILARITY: z.coerce.number().min(0).max(1).default(0.25),
+    CORS_ORIGINS: z.string().optional(),
+    NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  })
+  .superRefine((data, ctx) => {
+    if (data.NODE_ENV === 'production') {
+      if (data.JWT_SECRET === DEV_DEFAULT_JWT_SECRET) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['JWT_SECRET'],
+          message: 'JWT_SECRET must be explicitly set to a non-default secret in production',
+        });
+      }
+      if (data.DATABASE_URL === DEV_DEFAULT_DATABASE_URL) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['DATABASE_URL'],
+          message: 'DATABASE_URL must be explicitly set in production',
+        });
+      }
+      if (data.DATABASE_APP_URL === DEV_DEFAULT_DATABASE_APP_URL) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['DATABASE_APP_URL'],
+          message: 'DATABASE_APP_URL must be explicitly set in production',
+        });
+      }
+    }
+  });
+
+export type EnvConfig = z.infer<typeof envSchema>;
+
+export function parseEnv(rawEnv: Record<string, string | undefined> = process.env): EnvConfig {
+  return envSchema.parse(rawEnv);
+}
+
+export const env = parseEnv();

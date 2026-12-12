@@ -25,10 +25,14 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 ENV PORT=3000
+ENV TRANSFORMERS_CACHE=/app/.cache/transformers
 
 # Install production-only dependencies
 COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
+
+# Pre-cache Xenova/all-MiniLM-L6-v2 ONNX model so runtime requires zero HuggingFace downloads
+RUN node -e "import('@xenova/transformers').then(async ({ pipeline, env }) => { env.cacheDir = process.env.TRANSFORMERS_CACHE; await pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2'); })"
 
 # Copy compiled JavaScript from builder
 COPY --from=builder /app/dist ./dist

@@ -22,7 +22,7 @@
         <span class="telemetry-dot"></span>
         <span id="telemetry-health">STATUS: ONLINE</span>
         <span style="color: var(--border-subtle)">|</span>
-        <span id="telemetry-queries">QUERIES: 0</span>
+        <span id="telemetry-queries">MODE: DEV DEMO</span>
       </div>
 
       <button id="nav-btn-dashboard" class="nav-tab-btn active" onclick="switchView('dashboard')">
@@ -143,12 +143,12 @@
 
             <div>
               <div class="form-group">
-                <label class="form-label">SELECT FILE (.MD, .TXT, .PDF)</label>
+                <label class="form-label">SELECT FILE (.MD, .TXT, .PDF, .DOCX)</label>
                 <div class="dropzone-box" onclick="document.getElementById('file-input').click()">
                   <div class="dropzone-icon">📁</div>
                   <div class="dropzone-title" id="file-label">CLICK TO SELECT FILE</div>
                   <div class="dropzone-sub">Chunks and vector embeddings are created automatically</div>
-                  <input type="file" id="file-input" style="display: none;" onchange="handleFileSelected(event)" accept=".md,.txt,.pdf">
+                  <input type="file" id="file-input" style="display: none;" onchange="handleFileSelected(event)" accept=".md,.txt,.pdf,.docx">
                 </div>
               </div>
 
@@ -162,9 +162,15 @@
 
       <!-- Tab B: Existing Documents Browser -->
       <div id="admin-tab-records" class="filing-tab-content hidden">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 12px;">
           <h3 style="font-size: 14px; text-transform: uppercase;">Saved Documents in Database</h3>
-          <button class="btn-secondary" onclick="loadTenantDocuments()"><span>🔄</span> REFRESH LIST</button>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <select id="records-tenant" class="form-select" style="width: auto; padding: 4px 8px; font-size: 12px;" onchange="loadTenantDocuments()">
+              <option value="11111111-1111-1111-1111-111111111111">Apex Global Inc</option>
+              <option value="22222222-2222-2222-2222-222222222222">Nexus Dynamics LLC</option>
+            </select>
+            <button class="btn-secondary" onclick="loadTenantDocuments()"><span>🔄</span> REFRESH LIST</button>
+          </div>
         </div>
         <table class="records-table">
           <thead>
@@ -195,9 +201,15 @@
             Every single query is saved with SHA-256 hash chaining to guarantee logs cannot be altered.
           </p>
         </div>
-        <button class="btn-dispatch" onclick="verifyAuditLedger()">
-          <span>CHECK FOR TAMPERING</span> 🔒
-        </button>
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <select id="audit-tenant" class="form-select" style="width: auto; padding: 6px 10px; font-size: 12px;" onchange="loadAuditLedger()">
+            <option value="11111111-1111-1111-1111-111111111111">Apex Global Inc</option>
+            <option value="22222222-2222-2222-2222-222222222222">Nexus Dynamics LLC</option>
+          </select>
+          <button class="btn-dispatch" onclick="verifyAuditLedger()">
+            <span>CHECK FOR TAMPERING</span> 🔒
+          </button>
+        </div>
       </div>
 
       <div style="padding: 20px;">

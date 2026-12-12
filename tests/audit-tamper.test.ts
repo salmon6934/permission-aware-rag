@@ -22,8 +22,9 @@ describe('Day 6: Audit Tamper Detection Integration Suite', () => {
     const client = await migratorPool.connect();
     try {
       await client.query('BEGIN;');
-      await client.query("SET LOCAL app.allow_test_mutation = 'true';");
+      await client.query('ALTER TABLE audit_events DISABLE TRIGGER trg_audit_events_immutable;');
       await client.query(`DELETE FROM audit_events WHERE tenant_id = '${tenantId}';`);
+      await client.query('ALTER TABLE audit_events ENABLE TRIGGER trg_audit_events_immutable;');
       await client.query(`DELETE FROM tenants WHERE id = '${tenantId}';`);
       await client.query('COMMIT;');
 
@@ -41,8 +42,9 @@ describe('Day 6: Audit Tamper Detection Integration Suite', () => {
     const client = await migratorPool.connect();
     try {
       await client.query('BEGIN;');
-      await client.query("SET LOCAL app.allow_test_mutation = 'true';");
+      await client.query('ALTER TABLE audit_events DISABLE TRIGGER trg_audit_events_immutable;');
       await client.query(`DELETE FROM audit_events WHERE tenant_id = '${tenantId}';`);
+      await client.query('ALTER TABLE audit_events ENABLE TRIGGER trg_audit_events_immutable;');
       await client.query(`DELETE FROM tenants WHERE id = '${tenantId}';`);
       await client.query('COMMIT;');
     } finally {
@@ -99,12 +101,13 @@ describe('Day 6: Audit Tamper Detection Integration Suite', () => {
     const client = await migratorPool.connect();
     try {
       await client.query('BEGIN;');
-      await client.query("SET LOCAL app.allow_test_mutation = 'true';");
+      await client.query('ALTER TABLE audit_events DISABLE TRIGGER trg_audit_events_immutable;');
       await client.query(`
         UPDATE audit_events
         SET query_hash = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
         WHERE tenant_id = '${tenantId}' AND seq = 2;
       `);
+      await client.query('ALTER TABLE audit_events ENABLE TRIGGER trg_audit_events_immutable;');
       await client.query('COMMIT;');
     } finally {
       client.release();
@@ -132,12 +135,13 @@ describe('Day 6: Audit Tamper Detection Integration Suite', () => {
     const client = await migratorPool.connect();
     try {
       await client.query('BEGIN;');
-      await client.query("SET LOCAL app.allow_test_mutation = 'true';");
+      await client.query('ALTER TABLE audit_events DISABLE TRIGGER trg_audit_events_immutable;');
       await client.query(`
         UPDATE audit_events
         SET prev_hash = '0000000000000000000000000000000000000000000000000000000000000000'
         WHERE tenant_id = '${tenantId}' AND seq = 3;
       `);
+      await client.query('ALTER TABLE audit_events ENABLE TRIGGER trg_audit_events_immutable;');
       await client.query('COMMIT;');
     } finally {
       client.release();

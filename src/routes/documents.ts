@@ -4,6 +4,7 @@ import { authenticate } from '../auth/authHook.js';
 import { requireRole } from '../auth/guards.js';
 import { ingestDocument, deleteDocument, updateDocumentAcl } from '../services/ingestionService.js';
 import { ALLOWED_MIME_TYPES, MAX_FILE_SIZE_BYTES } from '../ingestion/constants.js';
+import { verifyMagicBytes } from '../ingestion/parsers/magicBytes.js';
 
 export async function documentRoutes(app: FastifyInstance): Promise<void> {
   // List documents for current tenant (requires authentication)
@@ -140,6 +141,15 @@ export async function documentRoutes(app: FastifyInstance): Promise<void> {
           statusCode: 413,
           error: 'Payload Too Large',
           message: `File exceeds maximum allowed size of ${MAX_FILE_SIZE_BYTES / (1024 * 1024)}MB`,
+        });
+      }
+
+      // Verify magic bytes match declared MIME type
+      if (!verifyMagicBytes(buffer, fileData.mimetype)) {
+        return reply.status(415).send({
+          statusCode: 415,
+          error: 'Unsupported Media Type',
+          message: `File content does not match declared MIME type '${fileData.mimetype}'.`,
         });
       }
 

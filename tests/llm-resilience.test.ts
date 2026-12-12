@@ -8,6 +8,7 @@ import { setEmbedder } from '../src/services/embedding/index.js';
 import { FakeLLM } from '../src/services/llm/fakeLlm.js';
 import { HostedLLM } from '../src/services/llm/hostedLlm.js';
 import { setLLMProvider } from '../src/services/llm/index.js';
+import { metrics } from '../src/services/metrics.js';
 import type { Principal } from '../src/auth/types.js';
 
 describe('Day 5: LLM Resilience, Retry & Fail-Closed Tests', () => {
@@ -62,8 +63,9 @@ describe('Day 5: LLM Resilience, Retry & Fail-Closed Tests', () => {
     const client = await migratorPool.connect();
     try {
       await client.query('BEGIN;');
-      await client.query("SET LOCAL app.allow_test_mutation = 'true';");
+      await client.query('ALTER TABLE audit_events DISABLE TRIGGER trg_audit_events_immutable;');
       await client.query(`DELETE FROM audit_events WHERE tenant_id = '${tenantId}';`);
+      await client.query('ALTER TABLE audit_events ENABLE TRIGGER trg_audit_events_immutable;');
       await client.query(`DELETE FROM chunks WHERE tenant_id = '${tenantId}';`);
       await client.query(`DELETE FROM documents WHERE tenant_id = '${tenantId}';`);
       await client.query(`DELETE FROM tenants WHERE id = '${tenantId}';`);
@@ -88,9 +90,11 @@ describe('Day 5: LLM Resilience, Retry & Fail-Closed Tests', () => {
       return 'success';
     };
 
+    const retriesBefore = metrics.getSnapshot().llm_retry_count;
     const result = await hostedLlm.executeWithRetry(transientOperation, 3, 20);
     expect(result).toBe('success');
     expect(attempts).toBe(3);
+    expect(metrics.getSnapshot().llm_retry_count).toBe(retriesBefore + 2);
   });
 
   it('fails closed when LLM experiences persistent failure, returning sanitized 503 and logging audit event', async () => {
@@ -128,6 +132,34 @@ describe('Day 5: LLM Resilience, Retry & Fail-Closed Tests', () => {
       expect(auditRes.rows[0].applied_filter.error).toBeDefined();
     } finally {
       client.release();
+    }
+  });
+
+  it('sends Gemini API key in x-goog-api-key header instead of URL query string', async () => {
+    const originalFetch = globalThis.fetch;
+    let capturedUrl = '';
+    let capturedHeaders: Record<string, string> = {};
+
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      capturedUrl = String(input);
+      capturedHeaders = (init?.headers as Record<string, string>) || {};
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Authorized response.' }] } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    try {
+      const hostedLlm = new HostedLLM('gemini', 'test-secret-gemini-key');
+      const res = await hostedLlm.generateAnswer('Hello');
+      expect(res.answer).toBe('Authorized response.');
+      expect(capturedUrl).not.toContain('key=');
+      expect(capturedUrl).not.toContain('test-secret-gemini-key');
+      expect(capturedHeaders['x-goog-api-key']).toBe('test-secret-gemini-key');
+    } finally {
+      globalThis.fetch = originalFetch;
     }
   });
 });

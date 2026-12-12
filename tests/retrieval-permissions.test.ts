@@ -151,4 +151,15 @@ describe('Day 4: Permission-Aware Filtered Retrieval Tests', () => {
       expect(chunk.doc_id).not.toBe(docA2Id);
     }
   });
+
+  it('filters out low-similarity chunks when minSimilarity threshold is enforced', async () => {
+    const results = await retrieveChunks({
+      query: 'unrelated query',
+      principal: financeClearance2User,
+      embedder,
+      minSimilarity: 0.99,
+    });
+
+    expect(results).toEqual([]);
+  });
 });

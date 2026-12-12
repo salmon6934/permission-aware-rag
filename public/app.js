@@ -102,24 +102,18 @@ function switchAdminTab(tabName) {
   }
 }
 
-// Telemetry Polling
+// Telemetry Polling (health only; /metrics requires admin JWT)
 async function pollTelemetry() {
   try {
-    const [healthRes, metricsRes] = await Promise.all([
-      fetch(`${API_BASE}/health`),
-      fetch(`${API_BASE}/metrics`),
-    ]);
+    const healthRes = await fetch(`${API_BASE}/health`);
 
     if (healthRes.ok) {
       const h = await healthRes.json();
       document.getElementById('telemetry-health').innerText = `DB: ${h.db.toUpperCase()}`;
+    } else {
+      document.getElementById('telemetry-health').innerText = 'STATUS: DEGRADED';
     }
-
-    if (metricsRes.ok) {
-      const m = await metricsRes.json();
-      document.getElementById('telemetry-queries').innerText = `QUERIES: ${m.total_queries}`;
-    }
-  } catch (err) {
+  } catch {
     document.getElementById('telemetry-health').innerText = 'STATUS: OFFLINE';
   }
 }
@@ -289,7 +283,7 @@ async function dispatchQueryToPersona(persona, query) {
           ANSWER:
         </div>
         <div style="font-size: 11px; line-height: 1.8;">
-          ${data.answer || 'Access denied by permissions.'}
+          ${escapeHtml(data.answer || 'Access denied by permissions.')}
         </div>
         <div class="redaction-notice">
           <span class="redaction-notice-icon">█</span>
@@ -451,8 +445,10 @@ async function handleDocumentUpload(e) {
 
     alert('Document indexed and stamped successfully!');
     selectedFile = null;
-    document.getElementById('file-label').innerText = 'SELECT RECORD TO ARCHIVE';
+    document.getElementById('file-label').innerText = 'CLICK TO SELECT FILE';
     document.getElementById('ingest-form').reset();
+    const recordsTenantSelect = document.getElementById('records-tenant');
+    if (recordsTenantSelect) recordsTenantSelect.value = tenantId;
     switchAdminTab('records');
   } catch (err) {
     alert(`Failed to archive document: ${err.message}`);
@@ -463,8 +459,9 @@ async function loadTenantDocuments() {
   const tableBody = document.getElementById('records-table-body');
   tableBody.innerHTML = `<tr><td colspan="6" style="text-align: center;">Loading archive deposits...</td></tr>`;
 
+  const tenantId = document.getElementById('records-tenant')?.value || '11111111-1111-1111-1111-111111111111';
   const adminToken = await fetchToken({
-    tenant_id: '11111111-1111-1111-1111-111111111111',
+    tenant_id: tenantId,
     roles: ['admin'],
     clearance: 3,
     name: 'admin',
@@ -493,7 +490,7 @@ async function loadTenantDocuments() {
           </td>
           <td>${d.allowed_roles.map(r => `<span class="role-chip">${escapeHtml(r)}</span>`).join(' ')}</td>
           <td>${d.chunk_count || 1} chunks</td>
-          <td><span style="color: var(--class-public); font-weight: 700;">INDEXED</span></td>
+          <td><span style="color: var(--class-public); font-weight: 700;">${escapeHtml((d.status || 'indexed').toUpperCase())}</span></td>
           <td class="text-right">
             <button class="btn-secondary" style="display: inline-block; padding: 3px 8px; font-size: 11px;" onclick="deleteRecord('${d.id}')">
               PURGE
@@ -510,8 +507,9 @@ async function loadTenantDocuments() {
 async function deleteRecord(docId) {
   if (!confirm('Are you sure you want to purge this record and cascade delete all its vector embeddings?')) return;
 
+  const tenantId = document.getElementById('records-tenant')?.value || '11111111-1111-1111-1111-111111111111';
   const adminToken = await fetchToken({
-    tenant_id: '11111111-1111-1111-1111-111111111111',
+    tenant_id: tenantId,
     roles: ['admin'],
     clearance: 3,
     name: 'admin',
@@ -534,8 +532,9 @@ async function loadAuditLedger() {
   const tableBody = document.getElementById('audit-table-body');
   tableBody.innerHTML = `<tr><td colspan="6" style="text-align: center;">Loading immutable audit events...</td></tr>`;
 
+  const tenantId = document.getElementById('audit-tenant')?.value || '11111111-1111-1111-1111-111111111111';
   const adminToken = await fetchToken({
-    tenant_id: '11111111-1111-1111-1111-111111111111',
+    tenant_id: tenantId,
     roles: ['admin'],
     clearance: 3,
     name: 'admin',
@@ -582,8 +581,9 @@ async function verifyAuditLedger() {
   banner.style.border = '1px solid var(--ink-navy)';
   banner.innerHTML = 'Executing SHA-256 cryptographic hash chain verification...';
 
+  const tenantId = document.getElementById('audit-tenant')?.value || '11111111-1111-1111-1111-111111111111';
   const adminToken = await fetchToken({
-    tenant_id: '11111111-1111-1111-1111-111111111111',
+    tenant_id: tenantId,
     roles: ['admin'],
     clearance: 3,
     name: 'admin',
@@ -599,12 +599,14 @@ async function verifyAuditLedger() {
       banner.style.background = 'var(--class-public-bg)';
       banner.style.borderColor = 'var(--class-public)';
       banner.style.color = '#14532D';
-      banner.innerHTML = `✅ CRYPTOGRAPHIC INTEGRITY VERIFIED: All ${data.events_verified || 'historical'} entries form an unbroken SHA-256 hash chain with 0 tampering.`;
+      const totalEvents = data.total_events ?? data.events_verified ?? 0;
+      banner.innerHTML = `✅ CRYPTOGRAPHIC INTEGRITY VERIFIED: All ${escapeHtml(String(totalEvents))} entries form an unbroken SHA-256 hash chain with 0 tampering.`;
     } else {
       banner.style.background = 'var(--class-restricted-bg)';
       banner.style.borderColor = 'var(--class-restricted)';
       banner.style.color = '#7F1D1D';
-      banner.innerHTML = `🚨 TAMPERING DETECTED: Cryptographic sequence hash mismatch at seq #${data.broken_seq}!`;
+      const brokenSeq = data.details?.brokenSeq ?? data.broken_seq ?? 'unknown';
+      banner.innerHTML = `🚨 TAMPERING DETECTED: Cryptographic sequence hash mismatch at seq #${escapeHtml(String(brokenSeq))}!`;
     }
   } catch (err) {
     banner.style.background = 'var(--class-restricted-bg)';

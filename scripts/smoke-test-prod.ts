@@ -38,9 +38,11 @@ async function runSmokeTests() {
     const healthBody = (await healthRes.json()) as { status: string; db: string };
     console.log(`      Status: ${healthBody.status} | DB: ${healthBody.db} (OK)`);
 
-    // 2. Metrics Telemetry Probe
+    // 2. Metrics Telemetry Probe (requires admin JWT)
     console.log('[2/7] Probing /metrics telemetry endpoint...');
-    const metricsRes = await fetch(`${targetUrl}/metrics`);
+    const metricsRes = await fetch(`${targetUrl}/metrics`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
     if (!metricsRes.ok) throw new Error(`Metrics failed: HTTP ${metricsRes.status}`);
     const metricsBody = (await metricsRes.json()) as { uptime_seconds: number; total_queries: number };
     console.log(`      Uptime: ${metricsBody.uptime_seconds}s | Queries Processed: ${metricsBody.total_queries} (OK)`);
