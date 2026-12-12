@@ -23,7 +23,7 @@ flowchart TD
         TenantWrapper["Tenant DB Wrapper\n(withTenantTransaction)"]
         Embedder["In-Process Transformers.js\n(all-MiniLM-L6-v2, 384-dim)"]
         PromptBuilder["Prompt Builder\n(Untrusted Context Framing)"]
-        LLM["Hosted LLM Provider (Gemini / Groq)"]
+        LLM["Hosted LLM Provider (Google Gemini)"]
         AuditEngine["Audit Engine\n(SHA-256 Hash Chaining)"]
     end
 
@@ -235,7 +235,7 @@ sequenceDiagram
     autonumber
     participant Engine as Retrieval Engine
     participant Prompt as Prompt Builder
-    participant LLM as Hosted LLM (Gemini / Groq)
+    participant LLM as Hosted LLM (Google Gemini)
     actor User
 
     Engine->>Prompt: Authorized Chunks (doc_id, chunk_id, text)

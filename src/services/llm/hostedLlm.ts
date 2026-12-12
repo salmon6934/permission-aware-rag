@@ -22,10 +22,6 @@ export class HostedLLM implements LLMProvider {
     }
 
     return await this.executeWithRetry(async () => {
-      if (this.provider === 'groq') {
-        return await this.callGroq(prompt, options);
-      }
-      // Default to Google Gemini (gemini-1.5-flash)
       return await this.callGemini(prompt, options);
     });
   }
@@ -86,58 +82,6 @@ export class HostedLLM implements LLMProvider {
     return {
       answer,
       model: `gemini/${model}`,
-    };
-  }
-
-  private async callGroq(prompt: string, options: GenerationOptions): Promise<LLMResponse> {
-    const model = env.GROQ_MODEL;
-    const url = 'https://api.groq.com/openai/v1/chat/completions';
-
-    const messages: Array<{ role: string; content: string }> = [];
-    if (options.systemPrompt) {
-      messages.push({ role: 'system', content: options.systemPrompt });
-    }
-    messages.push({ role: 'user', content: prompt });
-
-    const body = {
-      model,
-      messages,
-      temperature: options.temperature ?? 0.2,
-      max_tokens: options.maxTokens ?? 1024,
-    };
-
-    const timeoutMs = options.timeoutMs ?? 30000;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${this.apiKey}`,
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      const err = new Error(`Groq API error (HTTP ${res.status}): ${errText}`) as Error & {
-        status?: number;
-        retryAfterMs?: number;
-      };
-      err.status = res.status;
-      err.retryAfterMs = this.parseRetryAfterMs(res.headers.get('retry-after'));
-      throw err;
-    }
-
-    const data = (await res.json()) as {
-      choices?: Array<{
-        message?: { content?: string };
-      }>;
-    };
-
-    const answer = data.choices?.[0]?.message?.content?.trim() || '';
-    return {
-      answer,
-      model: `groq/${model}`,
     };
   }
 

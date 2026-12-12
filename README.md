@@ -41,7 +41,7 @@ sequenceDiagram
     participant GW as Fastify Gateway
     participant RLS as PostgreSQL (app_user + RLS)
     participant HNSW as pgvector (HNSW Index)
-    participant LLM as Hosted LLM (Gemini / Groq)
+    participant LLM as Hosted LLM (Google Gemini)
     participant Audit as Immutable Audit Log
 
     Client->>GW: POST /query (Bearer JWT)
@@ -123,7 +123,7 @@ npm ci
 ```bash
 cp .env.example .env
 ```
-*(For offline development or testing, `.env` defaults to local settings. To connect live hosted LLMs, add your `LLM_API_KEY` for Google Gemini or Groq).*
+*(For offline development or testing, `.env` defaults to local settings. To connect live hosted LLMs, add your `LLM_API_KEY` for Google Gemini).*
 
 ### 3. Start Database & Run Migrations
 ```bash

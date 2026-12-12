@@ -329,7 +329,7 @@ async function dispatchQueryToPersona(persona, query) {
         <div style="margin-bottom: 6px; font-weight: 700; color: var(--ink-navy); display: flex; justify-content: space-between;">
           <span>AUTHORIZED RESPONSE:</span>
           <span style="font-size: 9px; color: var(--ink-muted); text-transform: uppercase;">
-            ${escapeHtml(data.model || 'Groq Hosted LLM')}
+            ${escapeHtml(data.model || 'Gemini Hosted LLM')}
           </span>
         </div>
         <div style="font-size: 12px; line-height: 1.6; color: var(--ink-navy);">

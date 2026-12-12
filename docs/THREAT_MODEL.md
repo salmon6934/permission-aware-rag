@@ -30,7 +30,7 @@ flowchart TD
     end
 
     subgraph ExternalBoundary [Trust Boundary 4: External Model Egress]
-        HostedLLM[Hosted LLM API (Google Gemini / Groq)]
+        HostedLLM[Hosted LLM API (Google Gemini)]
     end
 
     Client -->|HTTPS + JWT Bearer| FastifyGateway
@@ -123,7 +123,7 @@ flowchart TD
 | **Privilege Escalation via Vector Search** | Low-clearance user retrieves high-clearance chunks because vector similarity is high. | In-query permission filtering: `allowed_roles && $userRoles AND sensitivity <= $userClearance`. | Filtering is evaluated directly inside pgvector index scan, not post-filtered in application memory. |
 | **Existence Oracle (Side Channel)** | Attacker determines whether a secret document exists by checking for different error responses. | Uniform fallback denial response: `"I cannot find any authorized information to answer your query."` | Identical response returned whether a document does not exist, or exists but user is unauthorized. |
 | **Vector Inversion Attacks** | Attacker with read access to vector table attempts to reconstruct original text from embeddings. | Vectors are protected with the same strict RLS and role permissions as raw document chunks. | Chunks table contains both `text` and `embedding` guarded under the exact same tenant/role/clearance policies. |
-| **Data Leakage to Hosted LLM** | Ingested documents egress unencrypted or unauthorized to external third-party model APIs. | In-query filtering guarantees only pre-authorized chunks for the specific user are included in the prompt. | Untrusted, denied, or unauthorized chunks are never transmitted across the network to Gemini/Groq. |
+| **Data Leakage to Hosted LLM** | Ingested documents egress unencrypted or unauthorized to external third-party model APIs. | In-query filtering guarantees only pre-authorized chunks for the specific user are included in the prompt. | Untrusted, denied, or unauthorized chunks are never transmitted across the network to Google Gemini. |
 
 ---
 
