@@ -39,6 +39,24 @@ Generates a signed test JWT for arbitrary personas with custom tenant IDs, roles
     ```
   - `400 Bad Request`: Payload validation error (e.g. invalid UUID, empty roles).
 
+### Issue Demo Token (`DEMO_MODE=true`)
+Issues short-lived (`15m`) JWTs scoped strictly to the two demo tenants (`11111111-...` Apex Global, `22222222-...` Nexus Dynamics). Read-only query roles (`engineering`, `finance`, `executive`, `member`) and `audit_viewer` require no passcode; `editor` and `admin` roles require `DEMO_ADMIN_PASSCODE` (`403` otherwise).
+
+- **URL:** `POST /demo/token`
+- **Authentication:** Public when `DEMO_MODE=true` or `NODE_ENV !== 'production'` (`404` otherwise)
+- **Request Body:**
+  ```json
+  {
+    "tenant_id": "11111111-1111-1111-1111-111111111111",
+    "user_id": "alice_vance",
+    "roles": ["engineering"],
+    "clearance": 1
+  }
+  ```
+- **Responses:**
+  - `200 OK`: Returns `{ token, principal, expiresIn: "15m" }`.
+  - `403 Forbidden`: Non-demo `tenant_id` or missing/invalid `adminPasscode` for `editor`/`admin` roles.
+
 ---
 
 ## 2. Document Management
@@ -74,6 +92,7 @@ Uploads, parses, chunks, embeds, and stores a document and its 384-dimensional v
   - `401 Unauthorized`: Missing, expired, or untrusted JWT.
   - `403 Forbidden`: Principal lacks `editor` or `admin` role.
   - `413 Payload Too Large`: Uploaded file exceeds 10MB limit.
+  - `415 Unsupported Media Type`: Declared MIME type is unsupported or file magic bytes do not match declared MIME type.
 
 ---
 
@@ -184,7 +203,7 @@ Fetches paginated audit events for the authenticated caller's tenant.
 
 - **URL:** `GET /audit?limit=50&offset=0`
 - **Authentication:** Bearer Token
-- **Required Roles:** `admin`
+- **Required Roles:** `admin` or `audit_viewer`
 - **Responses:**
   - `200 OK`:
     ```json
@@ -222,7 +241,7 @@ Traverses and recomputes the SHA-256 hash chain from sequence 1 to the latest ev
 
 - **URL:** `GET /audit/verify`
 - **Authentication:** Bearer Token
-- **Required Roles:** `admin`
+- **Required Roles:** `admin` or `audit_viewer`
 - **Responses:**
   - `200 OK (Untampered Chain)`:
     ```json
@@ -255,7 +274,8 @@ Traverses and recomputes the SHA-256 hash chain from sequence 1 to the latest ev
 
 ### Operational Metrics
 - **URL:** `GET /metrics`
-- **Authentication:** Public
+- **Authentication:** Bearer Token
+- **Required Roles:** `admin`
 - **Response:**
   ```json
   {

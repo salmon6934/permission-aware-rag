@@ -6,7 +6,7 @@
 [![Fastify](https://img.shields.io/badge/Fastify-5.2-black?logo=fastify)](https://fastify.dev/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?logo=postgresql)](https://www.postgresql.org/)
 [![pgvector](https://img.shields.io/badge/pgvector-0.2-blue)](https://github.com/pgvector/pgvector)
-[![Tests](https://img.shields.io/badge/Tests-95%2F95%20Passing-brightgreen)](https://github.com/salmon6934/permission-aware-rag)
+[![Tests](https://img.shields.io/badge/Tests-101%2F101%20Passing-brightgreen)](https://github.com/salmon6934/permission-aware-rag)
 
 A security-focused, multi-tenant Retrieval-Augmented Generation (RAG) platform delivering **zero cross-tenant data leakage**, **in-query vector authorization**, and **cryptographically verifiable, tamper-evident audit logging** on shared PostgreSQL + `pgvector` infrastructure.
 
@@ -101,8 +101,9 @@ flowchart LR
 | **Zero Connection Bleed** | `withTenantTransaction` + `set_config(..., true)` | PostgreSQL engine automatically resets tenant identity on `COMMIT`/`ROLLBACK`. |
 | **Restricted DB Privileges** | Runtime user `app_user` with `NOBYPASSRLS` | Even direct SQL injection cannot bypass Row-Level Security policies. |
 | **Tamper-Evident Audit** | SHA-256 Hash Chain + PostgreSQL Append-Only Trigger | Direct database `UPDATE` and `DELETE` queries are physically rejected. |
-| **Prompt Injection Defense** | Context Delimiter Sanitization + Grounding Prompt | Raw document text cannot mimic context boundaries or trick the LLM. |
+| **Prompt Injection Defense** | Separated System/User Roles, Per-Request Nonce & Citation Validator | Raw document text cannot break context boundaries or fabricate `[Doc, Chunk]` citations. |
 | **In-Process Embeddings** | `@xenova/transformers` (`all-MiniLM-L6-v2`) in `worker_threads` | Non-blocking 384-dimensional vectorization off the Fastify event loop without remote API dependencies. |
+| **Upload & Secret Hardening** | Magic-Byte Verification, `x-goog-api-key` Header & Prod Env Fail-Closed | Blocks spoofed file uploads (`415`), keeps API keys out of URLs, and disables `/dev/token` in production. |
 
 ---
 
@@ -125,10 +126,11 @@ cp .env.example .env
 ```
 *(For offline development or testing, `.env` defaults to local settings. To connect live hosted LLMs, add your `LLM_API_KEY` for Google Gemini).*
 
-### 3. Start Database & Run Migrations
+### 3. Start Database, Run Migrations & Seed Demo Tenants
 ```bash
 docker compose up -d
 npm run migrate
+npm run seed
 ```
 
 ### 4. Run Test Suite
@@ -136,7 +138,7 @@ npm run migrate
 npm test
 npm run test:e2e
 ```
-*(Runs 95 unit & integration tests across 22 test files, plus a real-embedder E2E suite using `TransformersEmbedder`).*
+*(Runs 101 unit & integration tests across 23 test files, plus a real-embedder E2E suite using `TransformersEmbedder`).*
 
 ---
 
@@ -164,15 +166,17 @@ npx tsx scripts/demo-tamper.ts
 
 ## 6. API Reference
 
-All requests must provide an `Authorization: Bearer <JWT>` header (except `/health` and `/metrics`).
+All requests must provide an `Authorization: Bearer <JWT>` header (except `/health`, `/dev/token` in dev, and `/demo/token` when `DEMO_MODE=true`).
 
 ### Authentication & Token Generation
-- `POST /dev/token` (Development mode only): Issues signed test JWTs with custom tenant IDs, roles, and clearance levels.
+- `POST /dev/token` (Development/test only; `404` in production): Issues signed test JWTs with custom tenant IDs, roles, and clearance levels.
+- `POST /demo/token` (`DEMO_MODE=true` or non-production): Issues 15-minute JWTs scoped strictly to the 2 demo tenants (`Apex Global` / `Nexus Dynamics`). Read-only query roles and `audit_viewer` require no passcode; `admin`/`editor` roles require `DEMO_ADMIN_PASSCODE`.
 
 ### Document Management
-- `POST /documents`: Upload multipart document (`.pdf`, `.docx`, `.md`, `.txt`) with `allowed_roles` and `sensitivity` (0–3).
-- `PATCH /documents/:id/acl`: Atomically update `allowed_roles` and/or `sensitivity` without re-embedding vectors.
-- `DELETE /documents/:id`: Cascade deletion of document and all child vector chunks.
+- `GET /documents`: List indexed documents and chunk counts for the caller's tenant.
+- `POST /documents`: Upload multipart document (`.pdf`, `.docx`, `.md`, `.txt`) with magic-byte verification, `allowed_roles`, and `sensitivity` (0–3). Requires `editor` or `admin`.
+- `PATCH /documents/:id/acl`: Atomically update `allowed_roles` and/or `sensitivity` without re-embedding vectors. Requires `admin`.
+- `DELETE /documents/:id`: Cascade deletion of document and all child vector chunks. Requires `admin`.
 
 ### RAG Query & Inference
 - `POST /query`: Execute semantic vector search and generate cited answers.
@@ -184,11 +188,11 @@ All requests must provide an `Authorization: Bearer <JWT>` header (except `/heal
   ```
 
 ### Audit & Compliance
-- `GET /audit?limit=50&offset=0`: Retrieve paginated audit event log for tenant.
-- `GET /audit/verify`: Cryptographically verify tenant SHA-256 hash chain from sequence 1 to end.
+- `GET /audit?limit=50&offset=0`: Retrieve paginated audit event log for tenant (`admin` or `audit_viewer`).
+- `GET /audit/verify`: Cryptographically verify tenant SHA-256 hash chain from sequence 1 to end (`admin` or `audit_viewer`).
 
 ### Observability
-- `GET /metrics`: Return operational telemetry snapshot (queries, latency, denial counters, LLM retries).
+- `GET /metrics`: Return operational telemetry snapshot (queries, latency, denial counters, LLM retries). Requires `admin`.
 - `GET /health`: Fastify and PostgreSQL connection probe.
 
 ---
@@ -202,7 +206,6 @@ For detailed deep-dives, specifications, and benchmarks:
 - [Tenant Lifecycle & GDPR Data Erasure Guide](docs/TENANT_LIFECYCLE.md)
 - [REST API Reference & Specification](docs/API_REFERENCE.md)
 - [Performance & Security Verification Benchmarks](docs/BENCHMARKS.md)
-- [Portfolio & Technical Interview Reference](docs/PORTFOLIO.md)
 
 ---
 

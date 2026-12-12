@@ -10,10 +10,10 @@ This document details the end-to-end architecture, lifecycle stages, security bo
 flowchart TD
     Client["Client / Application"]
     AuthGate["1. Auth & Guard Gate\n(JWT Verification + Role Check)"]
-    StreamParse["2. Multipart Stream & Validation\n(MIME Filter, 10MB Limit, ACL Validation)"]
+    StreamParse["2. Multipart Stream & Validation\n(MIME + Magic-Byte Filter, 10MB Limit, ACL)"]
     TextExtract["3. Format-Specific Parsing\n(PDF, DOCX, Markdown, Plain Text)"]
     Chunker["4. Semantic Text Chunker\n(~500 tokens / 50 token overlap)"]
-    Embedder["5. In-Process Batch Embedder\n(@xenova/transformers / MiniLM 384-dim)"]
+    Embedder["5. Worker-Thread Batch Embedder\n(@xenova/transformers in worker_threads)"]
     AtomicTx["6. Atomic Database Transaction\n(withTenantTransaction)"]
     
     subgraph Database["PostgreSQL + pgvector"]
