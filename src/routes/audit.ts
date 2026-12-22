@@ -10,11 +10,11 @@ const AuditQuerySchema = z.object({
 });
 
 export async function auditRoutes(app: FastifyInstance): Promise<void> {
-  // Get paginated audit logs for tenant (requires 'admin' or read-only 'audit_viewer')
+  // Get paginated audit logs for tenant (requires 'admin')
   app.get<{ Querystring: { limit?: number; offset?: number } }>(
     '/audit',
     {
-      preHandler: [authenticate, requireRole(['admin', 'audit_viewer'])],
+      preHandler: [authenticate, requireRole(['admin'])],
     },
     async (request, reply) => {
       const principal = request.principal;
@@ -35,11 +35,11 @@ export async function auditRoutes(app: FastifyInstance): Promise<void> {
     }
   );
 
-  // Verify tenant cryptographic hash chain (requires 'admin' or read-only 'audit_viewer')
+  // Verify tenant cryptographic hash chain (requires 'admin')
   app.get(
     '/audit/verify',
     {
-      preHandler: [authenticate, requireRole(['admin', 'audit_viewer'])],
+      preHandler: [authenticate, requireRole(['admin'])],
     },
     async (request, reply) => {
       const principal = request.principal;

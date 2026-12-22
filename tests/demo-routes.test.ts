@@ -24,7 +24,7 @@ describe('DEMO_MODE Token & Audit Viewer Security Tests', () => {
     await app.close();
   });
 
-  it('issues read-only persona and audit_viewer tokens in DEMO_MODE without passcode', async () => {
+  it('issues read-only persona tokens without passcode and restricts /audit to admin', async () => {
     const app = buildApp({
       isProduction: true,
       demoMode: true,
@@ -44,10 +44,20 @@ describe('DEMO_MODE Token & Audit Viewer Security Tests', () => {
     });
     expect(queryRes.statusCode).toBe(200);
     expect(queryRes.json().expiresIn).toBe('15m');
-    const claims = await verifyToken(queryRes.json().token);
+    const engToken = queryRes.json().token as string;
+    const claims = await verifyToken(engToken);
     expect(claims.roles).toEqual(['engineering']);
 
-    const auditTokenRes = await app.inject({
+    // Read-only user cannot access /audit or /audit/verify
+    const engAuditRes = await app.inject({
+      method: 'GET',
+      url: '/audit?limit=5',
+      headers: { authorization: `Bearer ${engToken}` },
+    });
+    expect(engAuditRes.statusCode).toBe(403);
+
+    // audit_viewer without passcode is rejected
+    const auditNoPassRes = await app.inject({
       method: 'POST',
       url: '/demo/token',
       payload: {
@@ -57,31 +67,36 @@ describe('DEMO_MODE Token & Audit Viewer Security Tests', () => {
         clearance: 3,
       },
     });
-    expect(auditTokenRes.statusCode).toBe(200);
-    const auditToken = auditTokenRes.json().token as string;
+    expect(auditNoPassRes.statusCode).toBe(403);
 
-    // audit_viewer can read /audit and /audit/verify
+    // Admin with passcode can access /audit and /audit/verify
+    const adminTokenRes = await app.inject({
+      method: 'POST',
+      url: '/demo/token',
+      payload: {
+        tenant_id: APEX_TENANT,
+        user_id: 'admin_user',
+        roles: ['admin'],
+        clearance: 3,
+        adminPasscode: 'secret-interview-pass',
+      },
+    });
+    expect(adminTokenRes.statusCode).toBe(200);
+    const adminToken = adminTokenRes.json().token as string;
+
     const auditListRes = await app.inject({
       method: 'GET',
       url: '/audit?limit=5',
-      headers: { authorization: `Bearer ${auditToken}` },
+      headers: { authorization: `Bearer ${adminToken}` },
     });
     expect(auditListRes.statusCode).toBe(200);
 
     const auditVerifyRes = await app.inject({
       method: 'GET',
       url: '/audit/verify',
-      headers: { authorization: `Bearer ${auditToken}` },
+      headers: { authorization: `Bearer ${adminToken}` },
     });
     expect(auditVerifyRes.statusCode).toBe(200);
-
-    // audit_viewer cannot delete documents
-    const deleteRes = await app.inject({
-      method: 'DELETE',
-      url: `/documents/${APEX_TENANT}`,
-      headers: { authorization: `Bearer ${auditToken}` },
-    });
-    expect(deleteRes.statusCode).toBe(403);
 
     await app.close();
   });

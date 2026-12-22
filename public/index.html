@@ -3,89 +3,111 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Permission-Aware RAG</title>
-  <meta name="description" content="Official intelligence dashboard demonstrating in-query vector authorization, tenant cryptographic boundaries, and tamper-evident audit logging.">
+  <title>Permission-Aware Hybrid RAG</title>
+  <meta name="description" content="Enterprise multi-tenant Hybrid RAG console demonstrating in-query vector + FTS authorization, PostgreSQL RLS boundaries, and tamper-evident audit logging.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 
   <!-- Top Navigation Bar -->
-  <header class="records-header">
-    <div class="records-title-group">
-      <div>
-        <h1>Permission-Aware RAG</h1>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>Permission-Aware RAG</h1>
+          <span class="brand-tag">HYBRID RRF · RLS</span>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" aria-label="Primary">
+        <button id="nav-btn-dashboard" class="nav-tab-btn active" onclick="switchView('dashboard')">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          Queries &amp; Isolation
+        </button>
+        <button id="nav-btn-admin" class="nav-tab-btn" onclick="switchView('admin')">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          Documents
+        </button>
+        <button id="nav-btn-audit" class="nav-tab-btn" onclick="switchView('audit')">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          Audit Ledger
+        </button>
+      </nav>
+
+      <div class="status-pill">
+        <span class="telemetry-dot"></span>
+        <span id="telemetry-health">CONNECTING...</span>
       </div>
     </div>
-
-    <nav class="records-nav">
-      <div class="status-telemetry">
-        <span class="telemetry-dot"></span>
-        <span id="telemetry-health">STATUS: ONLINE</span>
-        <span style="color: var(--border-subtle)">|</span>
-        <span id="telemetry-queries">MODE: DEV DEMO</span>
-      </div>
-
-      <button id="nav-btn-dashboard" class="nav-tab-btn active" onclick="switchView('dashboard')">
-        <span>👥</span> USERS & QUERIES
-      </button>
-      <button id="nav-btn-admin" class="nav-tab-btn" onclick="switchView('admin')">
-        <span>📄</span> UPLOAD DOCUMENTS
-      </button>
-      <button id="nav-btn-audit" class="nav-tab-btn" onclick="switchView('audit')">
-        <span>🔒</span> AUDIT LOGS
-      </button>
-    </nav>
   </header>
 
   <!-- View 1: Main Users & Queries Dashboard -->
-  <main id="view-dashboard">
-    <!-- Search All Users Bar -->
-    <section class="telegraph-bar">
-      <div class="telegraph-card">
-        <div class="telegraph-input-wrap">
-          <input 
-            type="text" 
-            id="broadcast-input" 
-            class="telegraph-input" 
-            placeholder="Ask a question across all active users to compare what they can see..."
+  <main id="view-dashboard" class="page-container">
+    <section class="command-panel">
+      <div class="command-bar">
+        <div class="command-input-wrap">
+          <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input
+            type="text"
+            id="broadcast-input"
+            class="command-input"
+            placeholder="Ask a question across all active personas to compare permission boundaries..."
             onkeydown="if(event.key === 'Enter') handleBroadcastQuery()"
           />
         </div>
-        <button class="btn-dispatch" onclick="handleBroadcastQuery()">
-          <span>SEND TO ALL</span> ➔
+
+        <select id="retrieval-mode" class="mode-select" title="Retrieval Mode">
+          <option value="hybrid" selected>Hybrid (RRF)</option>
+          <option value="dense">Dense (HNSW)</option>
+          <option value="lexical">Lexical (FTS)</option>
+        </select>
+
+        <button class="btn-primary" onclick="handleBroadcastQuery()">
+          <span>Run Across All</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
         </button>
       </div>
 
-      <!-- Quick Sample Questions -->
-      <div style="margin-top: 10px; display: flex; align-items: center; gap: 8px;">
-        <span style="font-family: var(--font-typewriter); font-size: 11px; color: var(--ink-muted); text-transform: uppercase;">
-          SAMPLE QUESTIONS:
-        </span>
-        <button class="prompt-chip" onclick="setBroadcastPrompt('What are the quantum photonics propulsion specifications?')">
-          Engineering Specs (Clearance 1)
+      <div class="sample-prompts">
+        <span class="sample-label">Try:</span>
+        <button class="prompt-chip" onclick="setBroadcastPrompt('What are the 1064 nm ytterbium propulsion specs?')">
+          Propulsion Specs <span class="chip-lvl">L1</span>
         </button>
         <button class="prompt-chip" onclick="setBroadcastPrompt('What are the capital budget allocations for Q3?')">
-          Finance Budget (Clearance 2)
+          Q3 Capital Budget <span class="chip-lvl">L2</span>
         </button>
         <button class="prompt-chip" onclick="setBroadcastPrompt('Summarize executive board minutes regarding Project Vulcan')">
-          Board Minutes (Clearance 3)
+          Project Vulcan Board <span class="chip-lvl">L3</span>
+        </button>
+        <button class="prompt-chip" onclick="setBroadcastPrompt('How do Vulcan drones navigate without GPS in canyons?')">
+          Nexus LiDAR <span class="chip-lvl">Nexus L1</span>
         </button>
       </div>
     </section>
 
-    <!-- Users Grid -->
-    <section class="main-view-container">
-      <div class="action-ribbon">
-        <div class="action-btn-group">
+    <section class="workspace-section">
+      <div class="toolbar">
+        <div class="toolbar-actions">
           <button class="btn-secondary" onclick="openAddPersonaModal()">
-            <span>➕</span> ADD USER
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Add Persona
           </button>
           <button class="btn-secondary" onclick="seedDefaultPersonas()">
-            <span>⚡</span> LOAD SAMPLE USERS
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            Load 4 Demo Personas
           </button>
         </div>
-        <div style="font-family: var(--font-typewriter); font-size: 11px; color: var(--ink-muted);">
-          ACTIVE USERS: <span id="badge-count-label">0 / 4 USERS</span>
+        <div class="persona-counter">
+          <span id="badge-count-label">0 / 4 ACTIVE</span>
         </div>
       </div>
 
@@ -96,24 +118,24 @@
   </main>
 
   <!-- View 2: Document Upload & Management -->
-  <section id="view-admin" class="filing-desk-container hidden">
-    <div class="filing-desk-card">
-      <div class="filing-tabs">
-        <button class="filing-tab active" id="tab-ingest-btn" onclick="switchAdminTab('ingest')">
-          UPLOAD & TAG DOCUMENT
+  <section id="view-admin" class="page-container hidden">
+    <div class="panel-card">
+      <div class="subtabs">
+        <button class="subtab-btn active" id="tab-ingest-btn" onclick="switchAdminTab('ingest')">
+          Upload &amp; Tag Document
         </button>
-        <button class="filing-tab" id="tab-records-btn" onclick="switchAdminTab('records')">
-          VIEW EXISTING DOCUMENTS
+        <button class="subtab-btn" id="tab-records-btn" onclick="switchAdminTab('records')">
+          Document Index
         </button>
       </div>
 
       <!-- Tab A: Upload Form -->
-      <div id="admin-tab-ingest" class="filing-tab-content">
+      <div id="admin-tab-ingest" class="panel-body">
         <form id="ingest-form" onsubmit="handleDocumentUpload(event)">
-          <div class="dossier-form-grid">
-            <div>
+          <div class="form-grid">
+            <div class="form-col">
               <div class="form-group">
-                <label class="form-label">ORGANIZATION</label>
+                <label class="form-label" for="ingest-tenant">Organization (Tenant)</label>
                 <select id="ingest-tenant" class="form-select">
                   <option value="11111111-1111-1111-1111-111111111111">Apex Global Inc</option>
                   <option value="22222222-2222-2222-2222-222222222222">Nexus Dynamics LLC</option>
@@ -121,39 +143,43 @@
               </div>
 
               <div class="form-group">
-                <label class="form-label">CLEARANCE LEVEL (SENSITIVITY)</label>
+                <label class="form-label" for="ingest-sensitivity">Clearance Level</label>
                 <select id="ingest-sensitivity" class="form-select">
-                  <option value="0">Level 0: Public (Everyone)</option>
-                  <option value="1" selected>Level 1: Internal (Staff)</option>
-                  <option value="2">Level 2: Confidential (Management)</option>
-                  <option value="3">Level 3: Restricted (Executive Only)</option>
+                  <option value="0">L0 — Public</option>
+                  <option value="1" selected>L1 — Internal</option>
+                  <option value="2">L2 — Confidential</option>
+                  <option value="3">L3 — Restricted</option>
                 </select>
               </div>
 
               <div class="form-group">
-                <label class="form-label">ALLOWED ROLES</label>
-                <div style="display: flex; gap: 12px; margin-top: 6px; font-family: var(--font-typewriter); font-size: 12px;">
-                  <label><input type="checkbox" name="ingest_roles" value="engineering" checked> engineering</label>
-                  <label><input type="checkbox" name="ingest_roles" value="finance"> finance</label>
-                  <label><input type="checkbox" name="ingest_roles" value="executive"> executive</label>
-                  <label><input type="checkbox" name="ingest_roles" value="admin"> admin</label>
+                <label class="form-label">Allowed Roles</label>
+                <div class="roles-checkbox-grid">
+                  <label class="role-check"><input type="checkbox" name="ingest_roles" value="engineering" checked> engineering</label>
+                  <label class="role-check"><input type="checkbox" name="ingest_roles" value="finance"> finance</label>
+                  <label class="role-check"><input type="checkbox" name="ingest_roles" value="security"> security</label>
+                  <label class="role-check"><input type="checkbox" name="ingest_roles" value="hr"> hr</label>
+                  <label class="role-check"><input type="checkbox" name="ingest_roles" value="legal"> legal</label>
+                  <label class="role-check"><input type="checkbox" name="ingest_roles" value="executive"> executive</label>
+                  <label class="role-check"><input type="checkbox" name="ingest_roles" value="sales"> sales</label>
+                  <label class="role-check"><input type="checkbox" name="ingest_roles" value="admin"> admin</label>
                 </div>
               </div>
             </div>
 
-            <div>
+            <div class="form-col">
               <div class="form-group">
-                <label class="form-label">SELECT FILE (.MD, .TXT, .PDF, .DOCX)</label>
+                <label class="form-label">Document File (.md, .txt, .pdf, .docx)</label>
                 <div class="dropzone-box" onclick="document.getElementById('file-input').click()">
-                  <div class="dropzone-icon">📁</div>
-                  <div class="dropzone-title" id="file-label">CLICK TO SELECT FILE</div>
-                  <div class="dropzone-sub">Chunks and vector embeddings are created automatically</div>
-                  <input type="file" id="file-input" style="display: none;" onchange="handleFileSelected(event)" accept=".md,.txt,.pdf,.docx">
+                  <svg class="dropzone-icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  <div class="dropzone-title" id="file-label">Click to select a file</div>
+                  <div class="dropzone-sub">Automatically chunked, embedded, and indexed</div>
+                  <input type="file" id="file-input" class="hidden" onchange="handleFileSelected(event)" accept=".md,.txt,.pdf,.docx">
                 </div>
               </div>
 
-              <button type="submit" class="btn-dispatch" style="width: 100%; justify-content: center; margin-top: 16px;">
-                UPLOAD & SAVE DOCUMENT
+              <button type="submit" class="btn-primary btn-full">
+                Upload &amp; Index Document
               </button>
             </div>
           </div>
@@ -161,95 +187,98 @@
       </div>
 
       <!-- Tab B: Existing Documents Browser -->
-      <div id="admin-tab-records" class="filing-tab-content hidden">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 12px;">
-          <h3 style="font-size: 14px; text-transform: uppercase;">Saved Documents in Database</h3>
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <select id="records-tenant" class="form-select" style="width: auto; padding: 4px 8px; font-size: 12px;" onchange="loadTenantDocuments()">
+      <div id="admin-tab-records" class="panel-body hidden">
+        <div class="table-header-bar">
+          <div>
+            <h3>Indexed Repository</h3>
+          </div>
+          <div class="table-controls">
+            <select id="records-tenant" class="form-select select-compact" onchange="loadTenantDocuments()">
               <option value="11111111-1111-1111-1111-111111111111">Apex Global Inc</option>
               <option value="22222222-2222-2222-2222-222222222222">Nexus Dynamics LLC</option>
             </select>
-            <button class="btn-secondary" onclick="loadTenantDocuments()"><span>🔄</span> REFRESH LIST</button>
+            <button class="btn-secondary" onclick="loadTenantDocuments()">Refresh</button>
           </div>
         </div>
-        <table class="records-table">
-          <thead>
-            <tr>
-              <th>FILENAME</th>
-              <th>CLEARANCE</th>
-              <th>ALLOWED ROLES</th>
-              <th>CHUNKS</th>
-              <th>STATUS</th>
-              <th class="text-right">ACTIONS</th>
-            </tr>
-          </thead>
-          <tbody id="records-table-body">
-            <!-- Rendered dynamically -->
-          </tbody>
-        </table>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Filename</th>
+                <th>Clearance</th>
+                <th>Allowed Roles</th>
+                <th>Chunks</th>
+                <th>Status</th>
+                <th class="text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody id="records-table-body">
+              <!-- Rendered dynamically -->
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   </section>
 
   <!-- View 3: Tamper-Evident Audit Ledger -->
-  <section id="view-audit" class="filing-desk-container hidden">
-    <div class="filing-desk-card">
-      <div style="padding: 20px; background: var(--bg-concrete-light); border-bottom: 2px solid var(--ink-navy); display: flex; justify-content: space-between; align-items: center;">
+  <section id="view-audit" class="page-container hidden">
+    <div class="panel-card">
+      <div class="table-header-bar panel-header-padded">
         <div>
-          <h2 style="font-size: 15px; font-weight: 800; text-transform: uppercase;">Audit Logs (Tamper-Evident)</h2>
-          <p style="font-family: var(--font-typewriter); font-size: 11px; color: var(--ink-muted); margin-top: 2px;">
-            Every single query is saved with SHA-256 hash chaining to guarantee logs cannot be altered.
-          </p>
+          <h3>Audit Logs</h3>
         </div>
-        <div style="display: flex; align-items: center; gap: 10px;">
-          <select id="audit-tenant" class="form-select" style="width: auto; padding: 6px 10px; font-size: 12px;" onchange="loadAuditLedger()">
+        <div class="table-controls">
+          <select id="audit-tenant" class="form-select select-compact" onchange="loadAuditLedger()">
             <option value="11111111-1111-1111-1111-111111111111">Apex Global Inc</option>
             <option value="22222222-2222-2222-2222-222222222222">Nexus Dynamics LLC</option>
           </select>
-          <button class="btn-dispatch" onclick="verifyAuditLedger()">
-            <span>CHECK FOR TAMPERING</span> 🔒
+          <button class="btn-primary" onclick="verifyAuditLedger()">
+            Verify Hash Chain
           </button>
         </div>
       </div>
 
-      <div style="padding: 20px;">
-        <div id="audit-verification-banner" style="display: none; padding: 12px; margin-bottom: 16px; border-radius: 3px; font-family: var(--font-typewriter); font-size: 12px;"></div>
+      <div class="panel-body">
+        <div id="audit-verification-banner" class="audit-banner hidden"></div>
 
-        <table class="records-table">
-          <thead>
-            <tr>
-              <th>SEQ #</th>
-              <th>TIME</th>
-              <th>USER</th>
-              <th>ROLES / CLEARANCE</th>
-              <th>REQUEST ID</th>
-              <th>HASH CHAIN (PREV ➔ CURRENT)</th>
-            </tr>
-          </thead>
-          <tbody id="audit-table-body">
-            <!-- Rendered dynamically -->
-          </tbody>
-        </table>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Seq</th>
+                <th>Time</th>
+                <th>User</th>
+                <th>Roles &amp; Clearance</th>
+                <th>Query / Hash</th>
+                <th>Hash Chain (Prev → Entry)</th>
+              </tr>
+            </thead>
+            <tbody id="audit-table-body">
+              <!-- Rendered dynamically -->
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   </section>
 
-  <!-- Modal: Add User -->
+  <!-- Modal: Add Persona -->
   <div id="modal-add-persona" class="modal-overlay hidden">
     <div class="modal-card">
       <div class="modal-header">
-        <h3>ADD NEW USER</h3>
-        <button class="btn-close-modal" onclick="closeAddPersonaModal()">✕</button>
+        <h3>Add User Persona</h3>
+        <button class="btn-icon" onclick="closeAddPersonaModal()" aria-label="Close modal">✕</button>
       </div>
       <div class="modal-body">
         <form onsubmit="handleCreatePersona(event)">
           <div class="form-group">
-            <label class="form-label">USER NAME</label>
+            <label class="form-label" for="modal-persona-name">Display Name</label>
             <input type="text" id="modal-persona-name" class="form-input" placeholder="e.g. Dana Scully" required>
           </div>
 
           <div class="form-group">
-            <label class="form-label">ORGANIZATION</label>
+            <label class="form-label" for="modal-persona-tenant">Organization</label>
             <select id="modal-persona-tenant" class="form-select">
               <option value="11111111-1111-1111-1111-111111111111">Apex Global Inc</option>
               <option value="22222222-2222-2222-2222-222222222222">Nexus Dynamics LLC</option>
@@ -257,36 +286,32 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label">CLEARANCE LEVEL</label>
+            <label class="form-label" for="modal-persona-clearance">Clearance Level</label>
             <select id="modal-persona-clearance" class="form-select">
-              <option value="0">Level 0: Public (General)</option>
-              <option value="1" selected>Level 1: Internal (Staff)</option>
-              <option value="2">Level 2: Confidential (Management)</option>
-              <option value="3">Level 3: Restricted (Executive)</option>
+              <option value="0">Level 0 — Public</option>
+              <option value="1" selected>Level 1 — Internal</option>
+              <option value="2">Level 2 — Confidential</option>
+              <option value="3">Level 3 — Restricted</option>
             </select>
           </div>
 
           <div class="form-group">
-            <label class="form-label">ROLES</label>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; font-family: var(--font-typewriter); font-size: 12px; background: #FFF; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 2px;">
-              <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
-                <input type="checkbox" name="modal_roles" value="engineering" checked> engineering
-              </label>
-              <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
-                <input type="checkbox" name="modal_roles" value="finance"> finance
-              </label>
-              <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
-                <input type="checkbox" name="modal_roles" value="executive"> executive
-              </label>
-              <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
-                <input type="checkbox" name="modal_roles" value="member"> member
-              </label>
+            <label class="form-label">Assigned Roles</label>
+            <div class="roles-checkbox-grid">
+              <label class="role-check"><input type="checkbox" name="modal_roles" value="engineering" checked> engineering</label>
+              <label class="role-check"><input type="checkbox" name="modal_roles" value="finance"> finance</label>
+              <label class="role-check"><input type="checkbox" name="modal_roles" value="security"> security</label>
+              <label class="role-check"><input type="checkbox" name="modal_roles" value="hr"> hr</label>
+              <label class="role-check"><input type="checkbox" name="modal_roles" value="legal"> legal</label>
+              <label class="role-check"><input type="checkbox" name="modal_roles" value="executive"> executive</label>
+              <label class="role-check"><input type="checkbox" name="modal_roles" value="sales"> sales</label>
+              <label class="role-check"><input type="checkbox" name="modal_roles" value="public"> public</label>
             </div>
           </div>
 
-          <div style="display: flex; gap: 10px; margin-top: 20px;">
-            <button type="button" class="btn-secondary" style="flex: 1;" onclick="closeAddPersonaModal()">CANCEL</button>
-            <button type="submit" class="btn-dispatch" style="flex: 2; justify-content: center;">ADD USER</button>
+          <div class="modal-actions">
+            <button type="button" class="btn-secondary" onclick="closeAddPersonaModal()">Cancel</button>
+            <button type="submit" class="btn-primary">Create Persona</button>
           </div>
         </form>
       </div>
