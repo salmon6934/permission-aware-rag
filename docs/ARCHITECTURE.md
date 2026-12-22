@@ -156,7 +156,7 @@ flowchart TD
     Upload["POST /documents\n(File + ACL: allowed_roles, sensitivity)"]
     Validate["Validation Gate\n- Role: Editor or Admin\n- File Type: PDF, DOCX, MD, TXT\n- Valid sensitivity 0-3"]
     Parser["Document Parser\n(Extract plain text)"]
-    Chunker["Deterministic Chunker\n(~500 tokens / 50 overlap)"]
+    Chunker["Structure-Aware Chunker\n(900 chars / 120 overlap, [Doc | Section])"]
     Stamper["ACL & Metadata Stamper\n(doc_id, tenant_id, allowed_roles,\nsensitivity, acl_version)"]
     BatchEmbed["In-Process Batch Embedder\n(@xenova/transformers 384-dim)"]
     DBWrite["Atomic Transaction Write\n(INSERT documents + INSERT chunks)"]
@@ -175,27 +175,21 @@ flowchart TD
 
 ---
 
-### 3.4 In-Query Retrieval & Vector Search (Day 4)
+### 3.4 In-Query Hybrid Retrieval (Dense HNSW + Lexical `tsvector` + RRF)
 
 ```mermaid
 flowchart TD
     UserQuery["User Query Text"]
-    Embed["Vectorize Query via Embedder\n(384-dim Float Array)"]
-    SQL["Execute SQL Vector Query with Combined Predicates"]
-
-    subgraph Predicates["In-Query Predicate Enforcement"]
-        P1["RLS Policy: tenant_id = app.tenant_id"]
-        P2["RBAC Match: allowed_roles && principal.roles"]
-        P3["Clearance Match: sensitivity <= principal.clearance"]
-        P4["Vector Proximity: embedding <=> query_vector"]
-    end
-
-    Result["Top-K Authorized Chunks\n(Zero unauthorized chunks ever fetched)"]
+    Embed["Vectorize Query via worker_threads\n(384-dim Float Array)"]
+    DenseCTE["vector_candidates CTE\n(HNSW + MIN_SIMILARITY + ACLs)"]
+    LexCTE["fts_candidates CTE\n(Soft-OR tsvector GIN + ts_rank_cd >= 0.12 + ACLs)"]
+    RRF["FULL OUTER JOIN RRF (k=60)\n(similarity, lexical_score, rrf_score)"]
 
     UserQuery --> Embed
-    Embed --> SQL
-    SQL --> Predicates
-    Predicates --> Result
+    Embed --> DenseCTE
+    UserQuery --> LexCTE
+    DenseCTE --> RRF
+    LexCTE --> RRF
 ```
 
 #### Why In-Query Authorization is Mandatory
@@ -204,20 +198,11 @@ In naive vector search:
 2. An authorization check filters out chunks the user cannot see.
 3. **Failure Mode (Recall Starvation):** If 8 of the 10 closest matches belong to higher clearance or other roles, the user only receives 2 results—or none at all—even if dozens of relevant authorized documents exist.
 
-#### The In-Query SQL Formulation
-```sql
-SELECT
-    id,
-    doc_id,
-    text,
-    sensitivity,
-    allowed_roles,
-    1 - (embedding <=> $1::vector) AS similarity
-FROM chunks
-WHERE
-    allowed_roles && $2::text[]
-    AND sensitivity <= $3::int
-ORDER BY embedding <=> $1::vector
+#### Hybrid RRF Formulation (`src/services/retrieval.ts`)
+Both the dense (`vector_candidates`) and lexical (`fts_candidates`) CTEs enforce `tenant_id = $2 AND allowed_roles && $3 AND sensitivity <= $4` inside `withTenantTransaction` before `FULL OUTER JOIN` Reciprocal Rank Fusion (`k = 60`):
+- **Dense leg:** `hnsw.ef_search = 100`, `hnsw.iterative_scan = strict_order` (`SAVEPOINT`-guarded), and `MIN_SIMILARITY` (`0.25` default).
+- **Lexical leg:** Soft-OR `plainto_tsquery('english', $q)` over `chunks.tsv` (`GIN`), gated by `ts_rank_cd(c.tsv, fq.q, 32) >= 0.12` so meaningless/stopword queries fail closed.
+- **Modes:** Supports `'hybrid'` (default), `'dense'`, and `'lexical'`, preserving `similarity` (`0` for lexical-only hits) alongside `lexical_score` and `rrf_score`.
 LIMIT $4;
 ```
 Combined with the active RLS policy:

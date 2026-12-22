@@ -6,9 +6,9 @@
 [![Fastify](https://img.shields.io/badge/Fastify-5.2-black?logo=fastify)](https://fastify.dev/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?logo=postgresql)](https://www.postgresql.org/)
 [![pgvector](https://img.shields.io/badge/pgvector-0.2-blue)](https://github.com/pgvector/pgvector)
-[![Tests](https://img.shields.io/badge/Tests-101%2F101%20Passing-brightgreen)](https://github.com/salmon6934/permission-aware-rag)
+[![Tests](https://img.shields.io/badge/Tests-106%2F106%20Passing-brightgreen)](https://github.com/salmon6934/permission-aware-rag)
 
-A security-focused, multi-tenant Retrieval-Augmented Generation (RAG) platform delivering **zero cross-tenant data leakage**, **in-query vector authorization**, and **cryptographically verifiable, tamper-evident audit logging** on shared PostgreSQL + `pgvector` infrastructure.
+A security-focused, multi-tenant **Hybrid** Retrieval-Augmented Generation (RAG) platform delivering **zero cross-tenant data leakage**, **in-query hybrid vector + lexical authorization (HNSW + `tsvector` RRF)**, **structure-aware contextual chunking**, and **cryptographically verifiable, tamper-evident audit logging** on shared PostgreSQL + `pgvector` infrastructure.
 
 ---
 
@@ -49,9 +49,9 @@ sequenceDiagram
     Note over GW: tenant_id, user_id, roles, clearance (0-3)
 
     GW->>RLS: BEGIN Transaction + set_config('app.tenant_id', $1, true)
-    GW->>HNSW: Vector Query (WHERE tenant_id = $1 AND allowed_roles && $2 AND sensitivity <= $3)
-    Note over HNSW: ef_search = 100 + iterative_scan (pgvector 0.8+)
-    HNSW-->>GW: Authorized Top-K Chunks
+    GW->>HNSW: Hybrid RRF (HNSW Dense + Soft-OR tsvector GIN, WHERE tenant_id = $1 AND allowed_roles && $2 AND sensitivity <= $3)
+    Note over HNSW: ef_search = 100 + iterative_scan (pgvector 0.8+) + RRF (k=60)
+    HNSW-->>GW: Authorized Top-K Chunks (similarity, lexical_score, rrf_score)
 
     alt 0 Authorized Chunks Found
         GW->>Audit: Append Chained Denial Event (generation=false)
@@ -97,7 +97,8 @@ flowchart LR
 
 | Feature | Implementation | Guarantee |
 | :--- | :--- | :--- |
-| **In-Query Vector Filtering** | `allowed_roles && $1 AND sensitivity <= $2` + `iterative_scan` | Eliminates post-filtering recall starvation; recovers 81% recall@10 at 5% selectivity across 25k vectors. |
+| **In-Query Hybrid Retrieval (RRF)** | HNSW (`iterative_scan`) + soft-OR `tsvector` GIN (`ts_rank_cd >= 0.12`) + RRF (`k=60`) | Recovers 81% Recall@10 at 5% selectivity (25k vectors) and achieves 100% Recall@5 / 0.972 MRR / 0.0% leakage across 27 multi-mode evals. |
+| **Structure-Aware Chunking** | 900-char / 120-overlap Markdown heading splitter + `[Doc \| Section]` prefix | Fits 100% of chunks inside `all-MiniLM-L6-v2` 256-token window (0 truncated chunks across 54 docs / 141 chunks). |
 | **Zero Connection Bleed** | `withTenantTransaction` + `set_config(..., true)` | PostgreSQL engine automatically resets tenant identity on `COMMIT`/`ROLLBACK`. |
 | **Restricted DB Privileges** | Runtime user `app_user` with `NOBYPASSRLS` | Even direct SQL injection cannot bypass Row-Level Security policies. |
 | **Tamper-Evident Audit** | SHA-256 Hash Chain + PostgreSQL Append-Only Trigger | Direct database `UPDATE` and `DELETE` queries are physically rejected. |
@@ -138,7 +139,7 @@ npm run seed
 npm test
 npm run test:e2e
 ```
-*(Runs 101 unit & integration tests across 23 test files, plus a real-embedder E2E suite using `TransformersEmbedder`).*
+*(Runs 106 unit & integration tests across 24 test files, plus a real-embedder E2E suite using `TransformersEmbedder`. Also includes `npx tsx scripts/eval-retrieval.ts` for 27-case Dense vs. Lexical vs. Hybrid RRF evals.)*
 
 ---
 
@@ -179,11 +180,12 @@ All requests must provide an `Authorization: Bearer <JWT>` header (except `/heal
 - `DELETE /documents/:id`: Cascade deletion of document and all child vector chunks. Requires `admin`.
 
 ### RAG Query & Inference
-- `POST /query`: Execute semantic vector search and generate cited answers.
+- `POST /query`: Execute permission-aware hybrid (`hybrid` | `dense` | `lexical`) retrieval and generate cited answers.
   ```json
   {
     "query": "What are our engineering roadmap specs?",
-    "limit": 5
+    "limit": 5,
+    "mode": "hybrid"
   }
   ```
 

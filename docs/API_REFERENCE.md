@@ -163,20 +163,29 @@ Executes permission-aware filtered retrieval, constructs isolated context prompt
   ```json
   {
     "query": "What are the Project Titan delivery milestones?",
-    "limit": 5
+    "limit": 5,
+    "mode": "hybrid"
   }
   ```
+  *(Optional `mode`: `"hybrid"` [default], `"dense"`, or `"lexical"`.)*
 - **Responses:**
   - `200 OK (Authorized Information Found)`:
     ```json
     {
       "answer": "Project Titan delivery milestone is scheduled for Q4 [Doc: d1111111-1111..., Chunk: c1111111-1111...].",
-      "model": "hosted-gemini/gemini-1.5-flash",
+      "model": "gemini/gemini-3.5-flash-lite",
       "citations": [
         {
           "doc_id": "d1111111-1111-1111-1111-111111111111",
           "chunk_id": "c1111111-1111-1111-1111-111111111101",
-          "similarity": 0.8841
+          "filename": "apex_engineering_roadmap.md",
+          "section_heading": "Propulsion",
+          "text": "...",
+          "sensitivity": 1,
+          "allowed_roles": ["engineering", "admin"],
+          "similarity": 0.8841,
+          "lexical_score": 0.444,
+          "rrf_score": 0.0328
         }
       ],
       "query_hash": "a1b2c3d4e5f6...",

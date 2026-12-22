@@ -12,14 +12,15 @@ flowchart TD
     AuthGate["1. Auth & Guard Gate\n(JWT Verification + Role Check)"]
     StreamParse["2. Multipart Stream & Validation\n(MIME + Magic-Byte Filter, 10MB Limit, ACL)"]
     TextExtract["3. Format-Specific Parsing\n(PDF, DOCX, Markdown, Plain Text)"]
-    Chunker["4. Semantic Text Chunker\n(~500 tokens / 50 token overlap)"]
+    Chunker["4. Structure-Aware Contextual Chunker\n(900 chars / 120 overlap, [Doc | Section] prefix)"]
     Embedder["5. Worker-Thread Batch Embedder\n(@xenova/transformers in worker_threads)"]
     AtomicTx["6. Atomic Database Transaction\n(withTenantTransaction)"]
     
     subgraph Database["PostgreSQL + pgvector"]
         DocRow["INSERT INTO documents\n(status: 'indexed', acl_version: 1)"]
-        ChunkRows["INSERT INTO chunks\n(384-dim vector, ACL stamps, embedding_model)"]
+        ChunkRows["INSERT INTO chunks\n(384-dim vector, tsvector, chunk_index, section_heading, ACLs)"]
         HNSW["HNSW Cosine Vector Index\n(vector_cosine_ops)"]
+        TSV["GIN Full-Text Index\n(idx_chunks_tsv_gin)"]
         GIN["GIN Index on allowed_roles"]
     end
 
@@ -32,6 +33,7 @@ flowchart TD
     AtomicTx --> DocRow
     AtomicTx --> ChunkRows
     ChunkRows --> HNSW
+    ChunkRows --> TSV
     ChunkRows --> GIN
 ```
 
@@ -93,19 +95,19 @@ The raw binary stream is routed to format-specific extractors under `src/ingesti
 
 ---
 
-### Step 4: Semantic Text Chunking
-Extracted text is processed by `src/ingestion/chunker.ts` to convert monolithic text into retrieval-sized windows:
+### Step 4: Structure-Aware Contextual Chunking
+Extracted text is processed by `src/ingestion/chunker.ts` to convert monolithic text into retrieval-sized windows aligned with `all-MiniLM-L6-v2`'s 256-token limit:
 
-- **Target Chunk Size:** ~500 tokens (~1,800 to 2,000 characters).
-- **Overlap:** ~50 tokens (~180 to 200 characters).
-- **Boundary Preservation Strategy:**
-  1. First splits on paragraph boundaries (`\n\n`).
-  2. If a paragraph exceeds 500 tokens, it splits along sentence boundaries (`. `, `? `, `! `).
+- **Target Chunk Size:** ~225 tokens (`900` characters, preventing silent tail truncation in MiniLM).
+- **Overlap:** ~30 tokens (`120` characters).
+- **Structure & Context Strategy:**
+  1. Parses Markdown heading hierarchies (`#`..`######`) into `sectionHeading` paths (`Parent > Child`) and prepends `[Doc: <filename> | Section: <heading_path>]` so both dense vectors and `tsvector` retain document/section context.
+  2. Splits section bodies along paragraph boundaries (`\n\n`), then sentence boundaries (`[.?!]\s+|\n`), then spaces.
   3. Preserves overlap between adjacent chunks to guarantee context is not severed across sliding boundaries.
 - **Chunk Metadata Generated:**
-  - `sequence_index`: Integer ordering within the document ($0, 1, 2, \dots$).
-  - `char_start`: Offset index of chunk start.
-  - `char_end`: Offset index of chunk end.
+  - `index` (`chunk_index`): Integer ordering within the document ($0, 1, 2, \dots$).
+  - `sectionHeading` (`section_heading`): Hierarchical heading path (empty string for plain-text files without Markdown headings).
+  - `charStart` / `charEnd`: Character offset range in the normalized document.
 
 ---
 
@@ -198,11 +200,13 @@ Once committed, PostgreSQL automatically indexes the new chunk vectors:
    ```
    - Incrementally inserts 384-dimensional vectors into the HNSW graph hierarchy.
    - Configured with `vector_cosine_ops` optimized for unit-normalized vectors.
-2. **GIN Role Index:**
+2. **GIN Full-Text & Role Indexes:**
    ```sql
+   CREATE INDEX idx_chunks_tsv_gin ON chunks USING gin (tsv);
    CREATE INDEX idx_chunks_allowed_roles ON chunks USING gin (allowed_roles);
    ```
-   - Accelerates array overlap checks (`allowed_roles && $user_roles`).
+   - `idx_chunks_tsv_gin` accelerates PostgreSQL full-text search over the generated `tsvector` column (`to_tsvector('english', text)`).
+   - `idx_chunks_allowed_roles` accelerates array overlap checks (`allowed_roles && $user_roles`).
 3. **B-Tree Tenant Index:**
    ```sql
    CREATE INDEX idx_chunks_tenant_id ON chunks(tenant_id);

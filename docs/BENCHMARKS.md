@@ -42,7 +42,26 @@ Running `@xenova/transformers` (`Xenova/all-MiniLM-L6-v2`) synchronously on Fast
 
 ---
 
-## 3. Adversarial Security Verification Suite (`tests/leakage.test.ts`)
+## 3. Multi-Mode Hybrid Retrieval & Corpus Ingestion Benchmarks (54 Docs / 141 Chunks)
+
+### Structure-Aware Chunking & Storage (`scripts/benchmark-sample-docs.ts`)
+- **Corpus:** 54 documents (`28.1 KB` source) across 2 tenants (Apex Global Inc: 29 docs / 78 chunks; Nexus Dynamics LLC: 25 docs / 63 chunks) and 4 clearance levels (L0–L3).
+- **Chunking:** 141 chunks (`avg 2.61 chunks/doc`, `min=171`, `p50=312`, `avg=340.9`, `p95=532`, `max=869` chars), **0/141 chunks > 1,000 chars** (zero MiniLM 256-token truncation), and `92.2%` (`130/141`) with `section_heading` metadata.
+- **Ingestion Throughput (Local Docker `rag_postgres`):** `3,023.0 ms` total (`46.6 chunks/sec`; `10.2 ms/chunk` warm ONNX embedding; `21.7 ms/doc` DB transaction; `+123.40 MB` Node RSS delta; `37.35 MiB` Postgres container RAM).
+- **PostgreSQL Storage:** `chunks` total `960.0 KB` (`160.0 KB` heap, `296.0 KB` HNSW index, `120.0 KB` `tsv` GIN index, `24.0 KB` `allowed_roles` GIN index).
+
+### Hybrid Retrieval Evaluation (`scripts/eval-retrieval.ts`, 27 Cases)
+Evaluated across 18 answerable queries (`exact_keyword`, `semantic_paraphrase`, `hybrid_multisection`), 6 security/leakage probes (cross-role + cross-tenant), and 3 fail-closed probes (stopwords + out-of-domain):
+
+| Mode | Hit@1 | Recall@5 | Miss Rate | MRR | NDCG@5 | Leakage | Fail-Closed | Latency (P50 / P95) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Dense (HNSW)** | 94.4% | **100.0%** | 0.0% | 0.963 | 0.972 | **0.0%** (0/6) | **100.0%** (3/3) | 10.62 ms / 30.25 ms |
+| **Lexical (Soft-OR `tsvector` GIN, `ts_rank_cd >= 0.12`)** | 94.4% | 94.4% | 5.6% | 0.944 | 0.944 | **0.0%** (0/6) | **100.0%** (3/3) | **3.55 ms / 5.28 ms** |
+| **Hybrid (RRF, $k=60$)** | **94.4%** | **100.0%** | **0.0%** | **0.972** | **0.979** | **0.0%** (0/6) | **100.0%** (3/3) | 9.26 ms / **10.67 ms** |
+
+---
+
+## 4. Adversarial Security Verification Suite (`tests/leakage.test.ts`)
 
 The test suite evaluates 10 distinct security attack scenarios designed to bypass multi-tenant and role-based boundaries:
 
