@@ -58,8 +58,8 @@ export async function ingestDocument(input: IngestionInput): Promise<IngestionRe
   // 1. Parse text from buffer
   const extractedText = await parseDocument(input.buffer, input.mimeType, validated.filename);
 
-  // 2. Split text into semantic chunks
-  const chunks = chunkText(extractedText);
+  // 2. Split text into structure-aware contextual chunks
+  const chunks = chunkText(extractedText, { filename: validated.filename });
   if (chunks.length === 0) {
     throw new Error('Extracted text produced zero chunks');
   }
@@ -104,7 +104,7 @@ export async function ingestDocument(input: IngestionInput): Promise<IngestionRe
         const vectorStr = `[${vector.join(',')}]`;
 
         valuePlaceholders.push(
-          `($${paramCounter}, $${paramCounter + 1}, $${paramCounter + 2}, $${paramCounter + 3}, $${paramCounter + 4}, $${paramCounter + 5}, $${paramCounter + 6}, $${paramCounter + 7})`
+          `($${paramCounter}, $${paramCounter + 1}, $${paramCounter + 2}, $${paramCounter + 3}, $${paramCounter + 4}, $${paramCounter + 5}, $${paramCounter + 6}, $${paramCounter + 7}, $${paramCounter + 8}, $${paramCounter + 9})`
         );
 
         queryParams.push(
@@ -114,16 +114,18 @@ export async function ingestDocument(input: IngestionInput): Promise<IngestionRe
           validated.sensitivity,
           aclVersion,
           activeEmbedder.modelName,
+          chunk.index,
+          chunk.sectionHeading,
           chunk.text,
           vectorStr
         );
 
-        paramCounter += 8;
+        paramCounter += 10;
       }
 
       const insertQuery = `
         INSERT INTO chunks (
-          doc_id, tenant_id, allowed_roles, sensitivity, acl_version, embedding_model, text, embedding
+          doc_id, tenant_id, allowed_roles, sensitivity, acl_version, embedding_model, chunk_index, section_heading, text, embedding
         ) VALUES ${valuePlaceholders.join(', ')};
       `;
 

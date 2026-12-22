@@ -66,4 +66,44 @@ describe('Day 3: Text Chunker Unit Tests', () => {
     expect(chunks.length).toBeGreaterThan(1);
     expect(chunks[0].text.length).toBeLessThanOrEqual(200);
   });
+
+  it('splits by Markdown headings and prepends document and section context', () => {
+    const markdown = [
+      '# Apex Global Propulsion Specs',
+      'Overview of the cryo-vacuum propulsion program.',
+      '',
+      '## Optical Cavity & Power Draw',
+      'Primary laser cavity wavelength is 1064 nm with 42.5 kW bus power.',
+      '',
+      '### Thermal Limits',
+      'Thermal rejection limit is 1.8 kW via liquid helium heat exchanger.',
+    ].join('\n');
+
+    const chunks = chunkText(markdown, { filename: 'propulsion.md', chunkSize: 900 });
+
+    expect(chunks.length).toBe(3);
+    expect(chunks[0].sectionHeading).toBe('Apex Global Propulsion Specs');
+    expect(chunks[0].text).toContain('[Doc: propulsion.md | Section: Apex Global Propulsion Specs]');
+
+    expect(chunks[1].sectionHeading).toBe('Apex Global Propulsion Specs > Optical Cavity & Power Draw');
+    expect(chunks[1].text).toContain(
+      '[Doc: propulsion.md | Section: Apex Global Propulsion Specs > Optical Cavity & Power Draw]'
+    );
+
+    expect(chunks[2].sectionHeading).toBe(
+      'Apex Global Propulsion Specs > Optical Cavity & Power Draw > Thermal Limits'
+    );
+    expect(chunks[2].text).toContain('1.8 kW');
+  });
+
+  it('keeps contextual chunks within default 900-char budget for MiniLM-L6-v2', () => {
+    const paragraph = 'Quantum photonics telemetry measures cryo-vacuum stability at 4.2 Kelvin. '.repeat(25);
+    const chunks = chunkText(`# Telemetry\n${paragraph}`, { filename: 'telemetry.md' });
+
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const chunk of chunks) {
+      expect(chunk.text.length).toBeLessThanOrEqual(960);
+      expect(chunk.text).toContain('[Doc: telemetry.md | Section: Telemetry]');
+    }
+  });
 });

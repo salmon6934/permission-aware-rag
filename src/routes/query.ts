@@ -11,6 +11,7 @@ import { metrics } from '../services/metrics.js';
 const QueryBodySchema = z.object({
   query: z.string().min(1, { message: 'query cannot be empty' }),
   limit: z.number().int().min(1).max(20).optional().default(5),
+  mode: z.enum(['hybrid', 'dense', 'lexical']).optional().default('hybrid'),
 });
 
 export async function queryRoutes(app: FastifyInstance): Promise<void> {
@@ -34,18 +35,19 @@ export async function queryRoutes(app: FastifyInstance): Promise<void> {
         });
       }
 
-      const { query, limit } = parseResult.data;
+      const { query, limit, mode } = parseResult.data;
       const requestId = `req-${crypto.randomUUID().slice(0, 8)}`;
       const queryHash = computeQueryHash(query);
       const startTime = Date.now();
       metrics.recordRequest();
 
       try {
-        // 1. Filtered vector retrieval (in-query permission enforcement)
+        // 1. Filtered hybrid vector + lexical retrieval (in-query permission enforcement)
         const chunks = await retrieveChunks({
           query,
           principal,
           limit,
+          mode,
         });
 
         // 2. If no chunks authorized / found: fail closed uniformly without calling LLM
@@ -125,10 +127,13 @@ export async function queryRoutes(app: FastifyInstance): Promise<void> {
                 doc_id: c.doc_id,
                 chunk_id: c.id,
                 filename: c.filename,
+                section_heading: c.section_heading ?? '',
                 text: c.text,
                 sensitivity: c.sensitivity,
                 allowed_roles: c.allowed_roles,
                 similarity: c.similarity,
+                lexical_score: c.lexical_score ?? 0,
+                rrf_score: c.rrf_score ?? 0,
               })),
           query_hash: queryHash,
           request_id: requestId,
