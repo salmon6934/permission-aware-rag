@@ -38,7 +38,7 @@ export class HostedLLM implements LLMProvider {
       ],
       generationConfig: {
         temperature: options.temperature ?? 0.2,
-        maxOutputTokens: options.maxTokens ?? 1024,
+        maxOutputTokens: options.maxTokens ?? 4096,
       },
     };
 
@@ -73,12 +73,17 @@ export class HostedLLM implements LLMProvider {
     const data = (await res.json()) as {
       candidates?: Array<{
         content?: {
-          parts?: Array<{ text?: string }>;
+          parts?: Array<{ text?: string; thought?: boolean }>;
         };
       }>;
     };
 
-    const answer = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+    const parts = data.candidates?.[0]?.content?.parts ?? [];
+    const answer = parts
+      .filter((p) => !p.thought)
+      .map((p) => p.text ?? '')
+      .join('')
+      .trim();
     return {
       answer,
       model: `gemini/${model}`,
