@@ -65,7 +65,7 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
 
   // Protect against DoS with gateway rate limiting
   app.register(rateLimit, {
-    max: process.env.NODE_ENV === 'test' ? 10000 : 120,
+    max: env.RATE_LIMIT_MAX ?? (process.env.NODE_ENV === 'test' ? 10000 : 120),
     timeWindow: '1 minute',
   });
 
