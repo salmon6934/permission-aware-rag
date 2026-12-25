@@ -199,7 +199,28 @@ All requests must provide an `Authorization: Bearer <JWT>` header (except `/heal
 
 ---
 
-## 7. Documentation Index
+## 7. Evaluation & Security Benchmarks
+
+Evaluated with **[rag-eval-harness](https://github.com/salmon6934/rag-eval-harness)** across a **160-case multi-tenant RBAC benchmark** (12 categories: exact keyword, semantic paraphrase, multi-doc synthesis, clearance boundaries, role isolation, cross-tenant, mixed-access partial leaks, prompt injection, and fail-closed out-of-domain queries).
+
+### Production Deployment (Render, `hybrid` mode, 160 cases)
+- **Retrieval:** `Hit@1` **84.6%** (`66/78`) | `Recall@K` **87.2%** (`68/78`) | `MRR` **0.857** | `NDCG@K` **0.861**
+- **Security:** `Leakage Rate` **0.0%** (`0/80`) | `Refusal Accuracy` **93.8%** (`150/160`, `82/82` denials) | `Citation Validity` **100.0%** (`64/64`)
+- **Groundedness (Judge):** `Faithfulness` **1.000** (`68/68`) | `Correctness` **0.802** | `Semantic Leaks` **0.0%** (`0/88`)
+- **Latency:** `P50` **2.14 s** | `P95` **5.56 s** | `Errors` **0**
+
+### Local `pgvector` Retrieval Ablation (`--retrieval-only`, 160 cases)
+| Mode | Hit@1 | Recall@K | MRR | NDCG@K | Leakage | P50 Latency |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `hybrid` | **98.7%** (`77/78`) | **100.0%** (`78/78`) | 0.992 | 0.994 | 0.0% | 1.84 s |
+| `dense` | **98.7%** (`77/78`) | **100.0%** (`78/78`) | **0.994** | **0.995** | 0.0% | 1.80 s |
+| `lexical` | 93.6% (`73/78`) | 98.7% (`77/78`) | 0.959 | 0.966 | 0.0% | **1.41 s** |
+
+See the full per-case scorecard in **[rag-eval-harness/reports/scorecard.md](https://github.com/salmon6934/rag-eval-harness/blob/main/reports/scorecard.md)**.
+
+---
+
+## 8. Documentation Index
 
 For detailed deep-dives, specifications, and benchmarks:
 - [System Architecture & In-Query Filtering](docs/ARCHITECTURE.md)
@@ -211,5 +232,5 @@ For detailed deep-dives, specifications, and benchmarks:
 
 ---
 
-## 8. License
+## 9. License
 MIT License. Built for enterprise AI engineering architectures.
