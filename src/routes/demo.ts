@@ -10,7 +10,20 @@ export const DEMO_TENANT_IDS = [
   '22222222-2222-2222-2222-222222222222', // Nexus Dynamics LLC
 ] as const;
 
-const READ_ONLY_DEMO_ROLES = new Set(['engineering', 'finance', 'executive', 'member']);
+const READ_ONLY_DEMO_ROLES = new Set([
+  'engineering',
+  'finance',
+  'executive',
+  'member',
+  'public',
+  'sales',
+  'marketing',
+  'legal',
+  'product',
+  'hr',
+  'security',
+  'operations',
+]);
 const PRIVILEGED_DEMO_ROLES = new Set(['admin', 'editor', 'audit_viewer']);
 
 const DemoTokenBodySchema = z.object({

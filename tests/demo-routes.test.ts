@@ -48,6 +48,19 @@ describe('DEMO_MODE Token & Audit Viewer Security Tests', () => {
     const claims = await verifyToken(engToken);
     expect(claims.roles).toEqual(['engineering']);
 
+    // Newly supported sample_docs domain roles are issued without passcode
+    const domainRoleRes = await app.inject({
+      method: 'POST',
+      url: '/demo/token',
+      payload: {
+        tenant_id: APEX_TENANT,
+        user_id: 'public_reader',
+        roles: ['public', 'legal'],
+        clearance: 2,
+      },
+    });
+    expect(domainRoleRes.statusCode).toBe(200);
+
     // Read-only user cannot access /audit or /audit/verify
     const engAuditRes = await app.inject({
       method: 'GET',
